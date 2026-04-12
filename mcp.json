@@ -1,0 +1,13 @@
+{
+  "name": "iot-sensor-aggregator",
+  "description": "IoT sensor data ingestion, anomaly detection, and alerting service",
+  "tools": [
+    {"name": "register_tenant", "description": "Register a new tenant and get API key"},
+    {"name": "list_devices", "description": "List all devices for the current tenant"},
+    {"name": "query_readings", "description": "Query sensor readings with auto-resolution"},
+    {"name": "query_aggregates", "description": "Query aggregated sensor data"},
+    {"name": "list_alerts", "description": "List alert history with filters"},
+    {"name": "create_alert_rule", "description": "Create an anomaly detection rule"},
+    {"name": "check_health", "description": "Check service health status"}
+  ]
+}

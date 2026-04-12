@@ -77,7 +77,7 @@ You have a vast library of specialized skills available. **Use them proactively*
 | `chore` | Tooling, workflows, config, dependencies |
 | `style` | Formatting, whitespace, no logic change |
 
-**Scope** = the module, app, or area affected (e.g., `pricing`, `auth`, `db`, `workflows`).
+**Scope** = the module or area affected. Valid scopes for this project: `consumer`, `anomaly`, `api`, `db`, `lib`, `config`, `simulator`, `migrations`, `docker`, `ci`, `workflows`.
 
 **Rules:**
 - Subject line max 72 characters.
@@ -87,12 +87,12 @@ You have a vast library of specialized skills available. **Use them proactively*
 
 **Examples:**
 ```
-feat(pricing): implement UndercutBracket model with tenant FK
-fix(sending): guard against None accounts on sending page
-refactor(db): extract monitoring queries into dedicated mixin
-test(replies): add 11 tests for intent classification edge cases
+feat(consumer): add NATS JetStream consumer for sensor telemetry
+fix(anomaly): guard against NaN readings in z-score calculation
+refactor(db): extract TimescaleDB hypertable setup into migration
+test(api): add integration tests for sensor registration endpoint
 docs(context): update CODEBASE_CONTEXT.md with new schema tables
-chore(workflows): add sprint velocity to resume workflow
+chore(docker): add TimescaleDB and NATS to docker-compose
 ```
 
 ## AI Discipline Rules (Prevent Common AI Failures)
@@ -102,19 +102,19 @@ chore(workflows): add sprint velocity to resume workflow
 - If you think something SHOULD be added, ASK the user first. Never add it silently.
 
 ### No Phantom Dependencies
-- **NEVER import a package that isn't in the dependency file** (requirements.txt / package.json / etc). Add it FIRST, then use it.
+- **NEVER import a crate that isn't in `Cargo.toml`.** Add it with `cargo add <crate>` FIRST, then use it.
 - Before using any library method, **verify it exists** in that version. Don't hallucinate API methods.
 
 ### No Placeholder Code
-- **NEVER write `# TODO`, `pass`, `...`, or `NotImplementedError`** as final code. Every function must be fully implemented before marking the task done.
+- **NEVER write `// TODO`, `todo!()`, `unimplemented!()`, or `unreachable!()`** as final code. Every function must be fully implemented before marking the task done.
 
 ### No Hallucinated APIs
 - Before calling any external library method, **verify the method exists** by checking docs or the installed package.
 - If unsure, say so and check rather than assuming.
 
 ### No Silent Failures
-- **NEVER write code that swallows errors silently.** Every `except`/`catch` block must either re-raise, log, or return a meaningful error.
-- `except: pass` / `catch {}` is permanently BANNED.
+- **NEVER write code that swallows errors silently.** Every error must be propagated (`?`), logged, or returned as a meaningful error.
+- `let _ = fallible_call()` (discarding `Result`) is permanently BANNED. Use `if let Err(e) = ...` or propagate with `?`.
 
 ### No Over-Engineering
 - Match the spec's complexity level. No abstractions without 2+ concrete implementations.
@@ -151,7 +151,7 @@ chore(workflows): add sprint velocity to resume workflow
 - **Before creating ANY new file, function, class, or utility**, search the codebase first:
   1. Search file contents for the function/class name
   2. Search for the file by name
-  3. Check relevant module exports / `__init__` files
+  3. Check relevant module exports / `mod.rs` / `lib.rs` files
 - If it already exists, **USE IT**. Do not recreate it.
 - If a similar function exists, **extend it** — don't create a parallel version.
 - When in doubt, **ASK the user**: "I can't find X — does it exist, or should I create it?"
@@ -164,21 +164,60 @@ chore(workflows): add sprint velocity to resume workflow
 - If no skill matches, proceed normally.
 
 ## File Size Limits
-- **Max 300 lines** per source file. If approaching 250, plan to split.
+- **Max 300 lines** per source file. If approaching 250, plan to split into submodules.
 - **Max 50 lines** per function/method.
-- **Max 200 lines** per class.
+- **Max 200 lines** per `impl` block. Split into multiple `impl` blocks or extract into traits/helpers.
 
-## PowerShell Environment
-- **ALWAYS activate the virtual environment before ANY `python` or `pip` command:**
-  ```powershell
-  .\venv\Scripts\Activate.ps1
-  ```
-- **NEVER run `pip install` without the venv active.** This installs to system Python and breaks other projects.
-- Verify venv is active: prompt shows `(venv)` prefix. If not, activate first.
-- Use `;` to chain commands, **NEVER** `&&`
-- **NEVER use inline `python -c "..."`** for complex code. Write a `.py` file instead.
+## Rust / Cargo Environment
+- **ALWAYS use `cargo` commands for building, testing, and running.** Never call `rustc` directly for project builds.
+- **Linting:** `cargo clippy -- -D warnings` — treat all warnings as errors.
+- **Formatting:** `cargo fmt` — run before every commit. `cargo fmt -- --check` in CI.
+- **Testing:** `cargo test` — run the full test suite before marking any task done.
+- **Database migrations:** use `sqlx-cli` → `sqlx migrate run` to apply, `sqlx migrate add <name>` to create.
+- **Offline mode:** after schema changes, run `cargo sqlx prepare` to regenerate `sqlx-data.json` for compile-time query checking.
+- Use `;` to chain PowerShell commands, **NEVER** `&&`
 - Special characters that break PowerShell: `|`, `>`, `<`, `$`, `()`, `{}`
-- Write Python scripts to files instead of inline commands.
+- When writing one-off scripts or test harnesses, create a Rust file under `src/bin/` or use `examples/`, not inline shell commands.
+
+## Code Organization Conventions
+
+### Naming Conventions
+- **Files/Modules:** `snake_case.rs`
+- **Structs/Enums:** `PascalCase`
+- **Functions/Methods:** `snake_case`
+- **Constants:** `UPPER_SNAKE_CASE`
+- **Traits:** `PascalCase`
+- **Crate-private items:** no prefix convention — use `pub(crate)` for module-level visibility
+
+### Import Order
+Separate each group with a blank line:
+1. Standard library (`std::`)
+2. External crates (`tokio::`, `axum::`, `sqlx::`, `serde::`, `nats::`, etc.)
+3. Local crate modules (`crate::`, `super::`)
+
+```rust
+use std::sync::Arc;
+
+use axum::{Router, extract::State};
+use sqlx::PgPool;
+use tokio::sync::RwLock;
+
+use crate::config::AppConfig;
+use crate::db::sensors;
+```
+
+## Module Dependency Hierarchy
+Violations of this hierarchy indicate an architecture smell. If a module needs to call "upward," use events, callbacks, or trait abstractions.
+
+```
+lib/ (errors, tenant, notifications, workflows) → nothing (leaf modules)
+db/ → lib/
+consumer/ → lib/, db/
+anomaly/ → lib/, db/
+api/ → lib/, db/
+main.rs → consumer/, anomaly/, api/, db/, config
+simulator (bin) → nothing (standalone)
+```
 
 ## Git Branching Strategy
 

@@ -1,0 +1,52 @@
+# IoT Sensor Data Aggregator
+
+> High-performance sensor data ingestion and anomaly detection service built in Rust.
+
+## What it does
+IoT devices publish sensor readings via NATS messaging. This service ingests readings at wire speed, batches them into TimescaleDB, runs threshold-based anomaly detection, and fires alerts. Designed for real-time monitoring of sensor fleets (solar panels, temperature, power).
+
+## Architecture
+- **Language:** Rust (stable, 2024 edition)
+- **Async Runtime:** Tokio
+- **Messaging:** NATS 2.x for pub/sub
+- **Database:** TimescaleDB 2.x (PostgreSQL 16) with continuous aggregates
+- **HTTP:** Axum 0.8+ REST API
+- **Auth:** API key in X-API-Key header, multi-tenant
+
+## API Surface
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | /api/tenants/register | Register a new tenant |
+| GET | /api/tenants/me | Current tenant profile |
+| GET | /api/devices | List tenant devices |
+| POST | /api/devices | Create device |
+| GET | /api/devices/:id | Device detail + latest readings |
+| PUT | /api/devices/:id | Update device |
+| DELETE | /api/devices/:id | Disable device |
+| GET | /api/readings | Query readings (auto-resolution) |
+| GET | /api/aggregates | Query aggregated data |
+| GET | /api/alerts | Alert history |
+| PUT | /api/alerts/:id/acknowledge | Acknowledge alert |
+| PUT | /api/alerts/:id/resolve | Resolve alert |
+| POST | /api/alert-rules | Create alert rule |
+| PUT | /api/alert-rules/:id | Update alert rule |
+| GET | /api/alert-rules | List alert rules |
+| DELETE | /api/alert-rules/:id | Delete alert rule |
+| GET | /api/health | Health check |
+| GET | /metrics | Prometheus metrics |
+
+## Getting Started
+```bash
+git clone https://github.com/kingsleyonoh/iot-sensor-aggregator.git
+cd iot-sensor-aggregator
+cp .env.example .env
+docker compose up -d
+sqlx migrate run
+cargo run --bin setup
+cargo run
+```
+
+## Integrations
+- Event-Driven Notification Hub (alert delivery)
+- Workflow Automation Engine (alert escalation)
+- BetterStack (uptime monitoring)

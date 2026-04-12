@@ -6,7 +6,7 @@
 
 ### Dev Branch Workflow
 1. All implementation work happens on `dev` branch
-2. Tests run against local services ({{LOCAL_SERVICES}})
+2. Tests run against local services (local TimescaleDB, local NATS)
 3. Each completed item → commit → push to `dev`
 4. Run full test suite frequently
 
@@ -56,8 +56,8 @@
 
 Before merging ANY feature to `main`:
 
-1. **All tests pass** — `python -m pytest` / `npm test` / equivalent shows 0 failures
-2. **No console.log / print debugging** — remove all debug output
+1. **All tests pass** — `cargo test` shows 0 failures, `cargo clippy -- -D warnings` shows 0 warnings
+2. **No println! debugging** — remove all debug output
 3. **No TODO/FIXME/HACK** — resolve them or create tickets
 4. **Error handling exists** — no unhandled exceptions in user flows
 5. **Types are complete** — no `any` / `Any` types in TypeScript/Python typed code

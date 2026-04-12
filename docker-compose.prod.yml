@@ -1,0 +1,55 @@
+services:
+  iot-sensor-aggregator:
+    image: ghcr.io/kingsleyonoh/iot-sensor-aggregator:latest
+    environment:
+      - DATABASE_URL=postgresql://postgres:${DB_PASSWORD}@timescaledb:5432/iot
+      - NATS_URL=nats://nats:4222
+      - HOST=0.0.0.0
+      - PORT=3000
+      - RUST_LOG=info
+      - SELF_REGISTRATION_ENABLED=true
+      - NOTIFICATION_HUB_URL=http://notification-hub:3000
+      - NOTIFICATION_HUB_API_KEY=${IOT_HUB_API_KEY}
+      - NOTIFICATION_HUB_ENABLED=true
+      - WORKFLOW_ENGINE_URL=http://workflow-engine:8000
+      - WORKFLOW_ENGINE_API_KEY=${WORKFLOW_ENGINE_API_KEY}
+      - WORKFLOW_ENGINE_WEBHOOK_PATH=${WORKFLOW_ENGINE_WEBHOOK_PATH}
+      - WORKFLOW_ENGINE_WEBHOOK_SECRET=${WORKFLOW_ENGINE_WEBHOOK_SECRET}
+      - WORKFLOW_ENGINE_ENABLED=true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.iot.rule=Host(`iot.kingsleyonoh.com`)
+      - traefik.http.routers.iot.tls.certresolver=letsencrypt
+      - traefik.http.services.iot.loadbalancer.server.port=3000
+    networks:
+      - web
+      - internal
+    depends_on:
+      - nats
+      - timescaledb
+    restart: unless-stopped
+
+  nats:
+    image: nats:2-alpine
+    networks:
+      - internal
+    restart: unless-stopped
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      - POSTGRES_DB=iot
+      - POSTGRES_PASSWORD=${DB_PASSWORD}
+    volumes:
+      - timescale_data:/var/lib/postgresql/data
+    networks:
+      - internal
+    restart: unless-stopped
+
+volumes:
+  timescale_data:
+
+networks:
+  web:
+    external: true
+  internal:
