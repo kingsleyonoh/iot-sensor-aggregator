@@ -1,0 +1,47 @@
+# Rust
+target/
+Cargo.lock
+**/*.rs.bk
+
+# Environment
+.env
+.env.local
+.env.production
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+docker-compose.override.yml
+
+# AI Workflow System (proprietary — do not publish)
+# ⚠️ TRACKED DURING DEV — run /prepare-public before making repo public
+# .agent/workflows/
+# .agent/guides/
+# .agent/agents/
+.agent/.last-sync
+
+# Internal project planning
+# ⚠️ TRACKED DURING DEV — run /prepare-public before making repo public
+# docs/progress.md
+docs/build-journal.md
+docs/architect_journal.md
+# docs/*PRD*.md
+# docs/*prd*.md
+
+# YOLO Mode workspace (runtime state, not committed)
+.yolo/
+
+# Multi-agent platform context (auto-generated, not committed)
+CLAUDE.md
+.claude/
+AGENTS.md
+.cursorrules
