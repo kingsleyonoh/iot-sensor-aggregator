@@ -13,9 +13,7 @@ static TEST_POOL: OnceLock<PgPool> = OnceLock::new();
 /// Container holder to keep the testcontainer alive for the duration of
 /// the test suite. Dropping this would stop the container.
 #[allow(dead_code)]
-static TEST_CONTAINER: OnceLock<
-    testcontainers::ContainerAsync<Postgres>,
-> = OnceLock::new();
+static TEST_CONTAINER: OnceLock<testcontainers::ContainerAsync<Postgres>> = OnceLock::new();
 
 /// Returns a shared `PgPool` connected to a TimescaleDB testcontainer.
 ///
@@ -41,9 +39,7 @@ pub async fn test_pool() -> &'static PgPool {
         .await
         .expect("Failed to get mapped port");
 
-    let url = format!(
-        "postgresql://postgres:testpass@localhost:{host_port}/iot_test"
-    );
+    let url = format!("postgresql://postgres:testpass@localhost:{host_port}/iot_test");
 
     let pool = PgPool::connect(&url)
         .await
@@ -62,8 +58,7 @@ pub async fn test_pool() -> &'static PgPool {
 pub async fn dev_pool() -> PgPool {
     dotenvy::dotenv().ok();
 
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set for dev_pool()");
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for dev_pool()");
 
     PgPool::connect(&url)
         .await

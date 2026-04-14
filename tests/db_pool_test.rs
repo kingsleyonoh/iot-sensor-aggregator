@@ -7,8 +7,7 @@ use iot_sensor_aggregator::db::pool;
 #[tokio::test]
 async fn connect_creates_usable_pool() {
     dotenvy::dotenv().ok();
-    let url =
-        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
 
     let pool = pool::connect(&url, Some(5)).await;
 
@@ -25,8 +24,7 @@ async fn connect_creates_usable_pool() {
 #[tokio::test]
 async fn connect_with_default_max_connections() {
     dotenvy::dotenv().ok();
-    let url =
-        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
 
     // Passing None uses the default (20)
     let pool = pool::connect(&url, None).await;
@@ -62,8 +60,7 @@ async fn is_healthy_returns_true_on_valid_pool() {
 #[tokio::test]
 async fn is_healthy_returns_false_when_pool_closed() {
     dotenvy::dotenv().ok();
-    let url =
-        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
 
     // Create a dedicated pool so closing it doesn't affect other tests
     let pool = pool::connect(&url, Some(1)).await;

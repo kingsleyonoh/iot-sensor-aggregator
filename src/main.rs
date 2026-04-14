@@ -21,8 +21,7 @@ async fn main() {
         .parse()
         .expect("PORT must be a valid u16");
 
-    let database_url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set");
+    let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
 
     // Initialize database pool
     let db_pool = pool::connect(&database_url, None).await;
@@ -46,7 +45,5 @@ async fn main() {
         .await
         .expect("Failed to bind TCP listener");
 
-    axum::serve(listener, app)
-        .await
-        .expect("Server failed");
+    axum::serve(listener, app).await.expect("Server failed");
 }

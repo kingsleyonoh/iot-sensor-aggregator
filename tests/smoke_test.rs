@@ -29,12 +29,10 @@ async fn timescaledb_extension_available() {
         .await
         .expect("TimescaleDB extension should be available");
 
-    let row = sqlx::query(
-        "SELECT extname FROM pg_extension WHERE extname = 'timescaledb'",
-    )
-    .fetch_one(&pool)
-    .await
-    .expect("TimescaleDB extension should be queryable");
+    let row = sqlx::query("SELECT extname FROM pg_extension WHERE extname = 'timescaledb'")
+        .fetch_one(&pool)
+        .await
+        .expect("TimescaleDB extension should be queryable");
 
     let ext_name: &str = row.get("extname");
     assert_eq!(ext_name, "timescaledb");

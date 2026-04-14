@@ -17,10 +17,7 @@ const DEFAULT_MAX_CONNECTIONS: u32 = 20;
 pub async fn connect(database_url: &str, max_connections: Option<u32>) -> PgPool {
     let max_conn = max_connections.unwrap_or(DEFAULT_MAX_CONNECTIONS);
 
-    info!(
-        max_connections = max_conn,
-        "Connecting to TimescaleDB"
-    );
+    info!(max_connections = max_conn, "Connecting to TimescaleDB");
 
     let pool = PgPoolOptions::new()
         .max_connections(max_conn)
@@ -49,8 +46,5 @@ pub async fn health_check(pool: &PgPool) {
 /// is reachable, `false` otherwise. Used by the health endpoint
 /// to report degraded status rather than crashing.
 pub async fn is_healthy(pool: &PgPool) -> bool {
-    sqlx::query("SELECT 1")
-        .execute(pool)
-        .await
-        .is_ok()
+    sqlx::query("SELECT 1").execute(pool).await.is_ok()
 }

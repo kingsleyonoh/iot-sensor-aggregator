@@ -140,9 +140,7 @@ fn parse_bool(name: &str, default: bool) -> Result<bool, ConfigError> {
         "true" => Ok(true),
         "false" => Ok(false),
         _ => Err(ConfigError {
-            message: format!(
-                "{name}: expected 'true' or 'false', got '{raw}'"
-            ),
+            message: format!("{name}: expected 'true' or 'false', got '{raw}'"),
         }),
     }
 }
@@ -162,10 +160,7 @@ impl AppConfig {
             rust_log_format: env_or("RUST_LOG_FORMAT", "pretty"),
 
             // Auth
-            self_registration_enabled: parse_bool(
-                "SELF_REGISTRATION_ENABLED",
-                true,
-            )?,
+            self_registration_enabled: parse_bool("SELF_REGISTRATION_ENABLED", true)?,
 
             // NATS
             nats_url: require_env("NATS_URL")?,
@@ -174,55 +169,30 @@ impl AppConfig {
 
             // Database
             database_url: require_env("DATABASE_URL")?,
-            database_max_connections: parse_u32(
-                "DATABASE_MAX_CONNECTIONS",
-                20,
-            )?,
+            database_max_connections: parse_u32("DATABASE_MAX_CONNECTIONS", 20)?,
 
             // Consumer
             batch_size: parse_usize("BATCH_SIZE", 100)?,
             batch_flush_ms: parse_u64("BATCH_FLUSH_MS", 500)?,
 
             // Anomaly detection
-            alert_cooldown_minutes: parse_u32(
-                "ALERT_COOLDOWN_MINUTES",
-                15,
-            )?,
-            deviation_min_samples: parse_u32(
-                "DEVIATION_MIN_SAMPLES",
-                5,
-            )?,
+            alert_cooldown_minutes: parse_u32("ALERT_COOLDOWN_MINUTES", 15)?,
+            deviation_min_samples: parse_u32("DEVIATION_MIN_SAMPLES", 5)?,
 
             // Data retention
             raw_retention_days: parse_u32("RAW_RETENTION_DAYS", 30)?,
 
             // Notification Hub
-            notification_hub_enabled: parse_bool(
-                "NOTIFICATION_HUB_ENABLED",
-                false,
-            )?,
-            notification_hub_url: env_or(
-                "NOTIFICATION_HUB_URL",
-                "http://localhost:3001",
-            ),
+            notification_hub_enabled: parse_bool("NOTIFICATION_HUB_ENABLED", false)?,
+            notification_hub_url: env_or("NOTIFICATION_HUB_URL", "http://localhost:3001"),
             notification_hub_api_key: env_opt("NOTIFICATION_HUB_API_KEY"),
 
             // Workflow Engine
-            workflow_engine_enabled: parse_bool(
-                "WORKFLOW_ENGINE_ENABLED",
-                false,
-            )?,
-            workflow_engine_url: env_or(
-                "WORKFLOW_ENGINE_URL",
-                "http://localhost:8000",
-            ),
+            workflow_engine_enabled: parse_bool("WORKFLOW_ENGINE_ENABLED", false)?,
+            workflow_engine_url: env_or("WORKFLOW_ENGINE_URL", "http://localhost:8000"),
             workflow_engine_api_key: env_opt("WORKFLOW_ENGINE_API_KEY"),
-            workflow_engine_webhook_path: env_opt(
-                "WORKFLOW_ENGINE_WEBHOOK_PATH",
-            ),
-            workflow_engine_webhook_secret: env_opt(
-                "WORKFLOW_ENGINE_WEBHOOK_SECRET",
-            ),
+            workflow_engine_webhook_path: env_opt("WORKFLOW_ENGINE_WEBHOOK_PATH"),
+            workflow_engine_webhook_secret: env_opt("WORKFLOW_ENGINE_WEBHOOK_SECRET"),
         })
     }
 }

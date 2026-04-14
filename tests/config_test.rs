@@ -17,39 +17,62 @@ static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 fn required_env_vars() -> Vec<(&'static str, &'static str)> {
     vec![
-        ("DATABASE_URL", "postgresql://postgres:devpass@localhost:5442/iot"),
+        (
+            "DATABASE_URL",
+            "postgresql://postgres:devpass@localhost:5442/iot",
+        ),
         ("NATS_URL", "nats://localhost:4222"),
     ]
 }
 
 fn clear_all_config_vars() {
     let vars = [
-        "HOST", "PORT", "RUST_LOG", "RUST_LOG_FORMAT",
-        "SELF_REGISTRATION_ENABLED", "NATS_URL", "NATS_SUBJECT",
-        "NATS_TOKEN", "DATABASE_URL", "DATABASE_MAX_CONNECTIONS",
-        "BATCH_SIZE", "BATCH_FLUSH_MS", "ALERT_COOLDOWN_MINUTES",
-        "DEVIATION_MIN_SAMPLES", "RAW_RETENTION_DAYS",
-        "NOTIFICATION_HUB_ENABLED", "NOTIFICATION_HUB_URL",
-        "NOTIFICATION_HUB_API_KEY", "WORKFLOW_ENGINE_ENABLED",
-        "WORKFLOW_ENGINE_URL", "WORKFLOW_ENGINE_API_KEY",
-        "WORKFLOW_ENGINE_WEBHOOK_PATH", "WORKFLOW_ENGINE_WEBHOOK_SECRET",
+        "HOST",
+        "PORT",
+        "RUST_LOG",
+        "RUST_LOG_FORMAT",
+        "SELF_REGISTRATION_ENABLED",
+        "NATS_URL",
+        "NATS_SUBJECT",
+        "NATS_TOKEN",
+        "DATABASE_URL",
+        "DATABASE_MAX_CONNECTIONS",
+        "BATCH_SIZE",
+        "BATCH_FLUSH_MS",
+        "ALERT_COOLDOWN_MINUTES",
+        "DEVIATION_MIN_SAMPLES",
+        "RAW_RETENTION_DAYS",
+        "NOTIFICATION_HUB_ENABLED",
+        "NOTIFICATION_HUB_URL",
+        "NOTIFICATION_HUB_API_KEY",
+        "WORKFLOW_ENGINE_ENABLED",
+        "WORKFLOW_ENGINE_URL",
+        "WORKFLOW_ENGINE_API_KEY",
+        "WORKFLOW_ENGINE_WEBHOOK_PATH",
+        "WORKFLOW_ENGINE_WEBHOOK_SECRET",
     ];
     for var in vars {
         // SAFETY: serialized by ENV_LOCK — only one test touches env at a time
-        unsafe { std::env::remove_var(var); }
+        unsafe {
+            std::env::remove_var(var);
+        }
     }
 }
 
 fn set_env_vars(vars: &[(&str, &str)]) {
     for (key, value) in vars {
         // SAFETY: serialized by ENV_LOCK
-        unsafe { std::env::set_var(key, value); }
+        unsafe {
+            std::env::set_var(key, value);
+        }
     }
 }
 
 fn set_var(key: &str, value: &str) {
     // SAFETY: serialized by ENV_LOCK
-    unsafe { std::env::set_var(key, value); }
+    unsafe {
+        std::env::set_var(key, value);
+    }
 }
 
 // ── Required field tests ──────────────────────────────────────────
@@ -114,8 +137,7 @@ fn defaults_applied_when_only_required_set() {
     clear_all_config_vars();
     set_env_vars(&required_env_vars());
 
-    let config = AppConfig::from_env()
-        .expect("Should succeed with only required vars");
+    let config = AppConfig::from_env().expect("Should succeed with only required vars");
 
     assert_eq!(config.host, "0.0.0.0");
     assert_eq!(config.port, 3000);
@@ -166,7 +188,10 @@ fn bad_batch_size_format_fails() {
     set_var("BATCH_SIZE", "abc");
 
     let result = AppConfig::from_env();
-    assert!(result.is_err(), "Should fail when BATCH_SIZE is not a number");
+    assert!(
+        result.is_err(),
+        "Should fail when BATCH_SIZE is not a number"
+    );
     let err_msg = result.unwrap_err().to_string();
     assert!(
         err_msg.contains("BATCH_SIZE"),
@@ -283,7 +308,10 @@ fn bad_boolean_format_fails() {
     set_var("SELF_REGISTRATION_ENABLED", "yes-please");
 
     let result = AppConfig::from_env();
-    assert!(result.is_err(), "Should fail when boolean is not true/false");
+    assert!(
+        result.is_err(),
+        "Should fail when boolean is not true/false"
+    );
 }
 
 // ── Custom override tests ─────────────────────────────────────────
@@ -365,10 +393,7 @@ fn workflow_engine_optional_fields() {
     set_var("WORKFLOW_ENGINE_WEBHOOK_SECRET", "s3cret");
 
     let config = AppConfig::from_env().expect("Should succeed");
-    assert_eq!(
-        config.workflow_engine_api_key,
-        Some("we-key".to_string())
-    );
+    assert_eq!(config.workflow_engine_api_key, Some("we-key".to_string()));
     assert_eq!(
         config.workflow_engine_webhook_path,
         Some("/hooks/alerts".to_string())
@@ -411,5 +436,8 @@ fn port_out_of_range_fails() {
     set_var("PORT", "70000");
 
     let result = AppConfig::from_env();
-    assert!(result.is_err(), "Port 70000 exceeds u16 max and should fail");
+    assert!(
+        result.is_err(),
+        "Port 70000 exceeds u16 max and should fail"
+    );
 }

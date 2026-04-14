@@ -31,7 +31,10 @@ pub struct ErrorDetail {
 #[derive(Debug)]
 pub enum AppError {
     /// 400 — Input fails validation (missing fields, bad types, etc.)
-    ValidationError { message: String, details: Vec<String> },
+    ValidationError {
+        message: String,
+        details: Vec<String>,
+    },
     /// 404 — Device not found for the authenticated tenant
     DeviceNotFound(String),
     /// 404 — Alert not found for the authenticated tenant
@@ -101,18 +104,10 @@ impl AppError {
             Self::AlertAlreadyResolved(id) => {
                 format!("Alert '{id}' is already resolved")
             }
-            Self::TenantNotFound => {
-                "Tenant not found or inactive".to_string()
-            }
-            Self::RegistrationDisabled => {
-                "Self-registration is currently disabled".to_string()
-            }
-            Self::Unauthorized => {
-                "Missing or invalid API key".to_string()
-            }
-            Self::RateLimited => {
-                "Rate limit exceeded. Try again later.".to_string()
-            }
+            Self::TenantNotFound => "Tenant not found or inactive".to_string(),
+            Self::RegistrationDisabled => "Self-registration is currently disabled".to_string(),
+            Self::Unauthorized => "Missing or invalid API key".to_string(),
+            Self::RateLimited => "Rate limit exceeded. Try again later.".to_string(),
             Self::InternalError(msg) => {
                 format!("Internal server error: {msg}")
             }

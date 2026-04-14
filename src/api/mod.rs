@@ -25,8 +25,7 @@ async fn health() -> &'static str {
 /// State is injected via `Router::with_state(Arc<AppState>)`.
 pub fn router(state: Arc<AppState>) -> Router {
     // Public routes — no authentication required
-    let public_routes = Router::new()
-        .route("/api/health", get(health));
+    let public_routes = Router::new().route("/api/health", get(health));
 
     // Protected routes will be added here in Phase 2:
     // let protected_routes = Router::new()
@@ -38,6 +37,5 @@ pub fn router(state: Arc<AppState>) -> Router {
     //     .route("/api/tenants/me", get(tenant_me))
     //     .layer(auth_middleware);
 
-    public_routes
-        .with_state(state)
+    public_routes.with_state(state)
 }

@@ -27,8 +27,8 @@ async fn error_response(err: AppError) -> (StatusCode, serde_json::Value) {
         .await
         .expect("Failed to read response body")
         .to_bytes();
-    let json: serde_json::Value = serde_json::from_slice(&body_bytes)
-        .expect("Response body is not valid JSON");
+    let json: serde_json::Value =
+        serde_json::from_slice(&body_bytes).expect("Response body is not valid JSON");
 
     (status, json)
 }
@@ -48,10 +48,7 @@ fn assert_error_structure(json: &serde_json::Value, expected_code: &str) {
         "Missing 'message' in error object"
     );
     assert!(
-        error_obj
-            .get("message")
-            .expect("checked above")
-            .is_string(),
+        error_obj.get("message").expect("checked above").is_string(),
         "'message' must be a string"
     );
 
@@ -63,7 +60,10 @@ fn assert_error_structure(json: &serde_json::Value, expected_code: &str) {
 
     // For non-validation errors, details should be empty
     if expected_code != "VALIDATION_ERROR" {
-        assert!(details.is_empty(), "Non-validation errors should have empty details");
+        assert!(
+            details.is_empty(),
+            "Non-validation errors should have empty details"
+        );
     }
 }
 
@@ -87,7 +87,10 @@ async fn validation_error_returns_400_with_details() {
         .as_array()
         .expect("details is array");
     assert_eq!(details.len(), 2);
-    assert_eq!(details[0].as_str().unwrap(), "name: required field is empty");
+    assert_eq!(
+        details[0].as_str().unwrap(),
+        "name: required field is empty"
+    );
     assert_eq!(details[1].as_str().unwrap(), "threshold: must be > 0");
 }
 
@@ -114,7 +117,12 @@ async fn alert_not_found_returns_404() {
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_error_structure(&json, "ALERT_NOT_FOUND");
-    assert!(json["error"]["message"].as_str().unwrap().contains("alert-xyz"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("alert-xyz")
+    );
 }
 
 #[tokio::test]
@@ -124,7 +132,12 @@ async fn rule_not_found_returns_404() {
 
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_error_structure(&json, "RULE_NOT_FOUND");
-    assert!(json["error"]["message"].as_str().unwrap().contains("rule-456"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("rule-456")
+    );
 }
 
 #[tokio::test]
@@ -134,7 +147,12 @@ async fn alert_already_resolved_returns_409() {
 
     assert_eq!(status, StatusCode::CONFLICT);
     assert_error_structure(&json, "ALERT_ALREADY_RESOLVED");
-    assert!(json["error"]["message"].as_str().unwrap().contains("resolved-id"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("resolved-id")
+    );
 }
 
 #[tokio::test]
@@ -180,7 +198,12 @@ async fn internal_error_returns_500() {
 
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_error_structure(&json, "INTERNAL_ERROR");
-    assert!(json["error"]["message"].as_str().unwrap().contains("something broke"));
+    assert!(
+        json["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("something broke")
+    );
 }
 
 // ── Display trait test ──

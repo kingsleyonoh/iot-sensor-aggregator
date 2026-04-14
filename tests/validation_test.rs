@@ -2,41 +2,36 @@
 //! and validation helper functions.
 
 use iot_sensor_aggregator::api::validation::{
-    AlertStatus, ConditionType, Quality, Severity,
-    collect_error, fail_if_errors, require_finite, require_non_empty,
-    require_positive,
+    AlertStatus, ConditionType, Quality, Severity, collect_error, fail_if_errors, require_finite,
+    require_non_empty, require_positive,
 };
 
 // ── ConditionType deserialization ──
 
 #[test]
 fn condition_type_deserializes_above_threshold() {
-    let ct: ConditionType =
-        serde_json::from_str(r#""above_threshold""#).unwrap();
+    let ct: ConditionType = serde_json::from_str(r#""above_threshold""#).unwrap();
     assert_eq!(ct, ConditionType::AboveThreshold);
     assert_eq!(ct.as_str(), "above_threshold");
 }
 
 #[test]
 fn condition_type_deserializes_below_threshold() {
-    let ct: ConditionType =
-        serde_json::from_str(r#""below_threshold""#).unwrap();
+    let ct: ConditionType = serde_json::from_str(r#""below_threshold""#).unwrap();
     assert_eq!(ct, ConditionType::BelowThreshold);
     assert_eq!(ct.as_str(), "below_threshold");
 }
 
 #[test]
 fn condition_type_deserializes_deviation_from_mean() {
-    let ct: ConditionType =
-        serde_json::from_str(r#""deviation_from_mean""#).unwrap();
+    let ct: ConditionType = serde_json::from_str(r#""deviation_from_mean""#).unwrap();
     assert_eq!(ct, ConditionType::DeviationFromMean);
     assert_eq!(ct.as_str(), "deviation_from_mean");
 }
 
 #[test]
 fn condition_type_rejects_invalid_value() {
-    let result: Result<ConditionType, _> =
-        serde_json::from_str(r#""invalid_type""#);
+    let result: Result<ConditionType, _> = serde_json::from_str(r#""invalid_type""#);
     assert!(result.is_err());
 }
 

@@ -153,10 +153,7 @@ pub fn require_positive(field: &str, value: i32) -> Result<(), AppError> {
 /// collect_error(&mut errors, require_finite("threshold", input.threshold));
 /// fail_if_errors(errors)?;
 /// ```
-pub fn collect_error(
-    errors: &mut Vec<String>,
-    result: Result<(), AppError>,
-) {
+pub fn collect_error(errors: &mut Vec<String>, result: Result<(), AppError>) {
     if let Err(AppError::ValidationError { details, .. }) = result {
         errors.extend(details);
     }
