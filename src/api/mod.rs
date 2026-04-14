@@ -1,4 +1,6 @@
 pub mod aggregates;
+pub mod alert_rules;
+pub mod alerts;
 pub mod devices;
 pub mod health;
 pub mod middleware;
@@ -11,7 +13,7 @@ pub mod validation;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 
 use crate::state::AppState;
 
@@ -42,7 +44,21 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .delete(devices::delete_handler),
         )
         .route("/api/readings", get(readings::list_handler))
-        .route("/api/aggregates", get(aggregates::list_handler));
+        .route("/api/aggregates", get(aggregates::list_handler))
+        .route("/api/alerts", get(alerts::list_handler))
+        .route(
+            "/api/alerts/{id}/acknowledge",
+            put(alerts::acknowledge_handler),
+        )
+        .route(
+            "/api/alerts/{id}/resolve",
+            put(alerts::resolve_handler),
+        )
+        .route("/api/alert-rules", post(alert_rules::create_handler))
+        .route(
+            "/api/alert-rules/{id}",
+            put(alert_rules::update_handler),
+        );
 
     public_routes.merge(protected_routes).with_state(state)
 }
