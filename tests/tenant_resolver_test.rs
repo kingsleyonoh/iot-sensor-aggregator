@@ -26,17 +26,20 @@ fn hash_api_key(raw_key: &str) -> String {
 async fn insert_test_tenant(
     pool: &PgPool,
     name: &str,
+    raw_key: &str,
     api_key_hash: &str,
     is_active: bool,
 ) -> Uuid {
     let id = Uuid::new_v4();
+    let prefix = common::api_key_prefix(raw_key);
     sqlx::query(
-        "INSERT INTO tenants (id, name, api_key_hash, is_active) \
-         VALUES ($1, $2, $3, $4)",
+        "INSERT INTO tenants (id, name, api_key_hash, api_key_prefix, is_active) \
+         VALUES ($1, $2, $3, $4, $5)",
     )
     .bind(id)
     .bind(name)
     .bind(api_key_hash)
+    .bind(&prefix)
     .bind(is_active)
     .execute(pool)
     .await
@@ -60,7 +63,7 @@ async fn resolve_valid_key_returns_tenant() {
     let pool = common::dev_pool().await;
     let raw_key = format!("test-key-valid-{}", Uuid::new_v4());
     let hash = hash_api_key(&raw_key);
-    let tenant_id = insert_test_tenant(&pool, "Test Tenant Valid", &hash, true).await;
+    let tenant_id = insert_test_tenant(&pool, "Test Tenant Valid", &raw_key, &hash, true).await;
 
     let resolver = TenantResolver::new(pool.clone());
     let result = resolver.resolve(&raw_key).await;
@@ -81,7 +84,7 @@ async fn resolve_cache_hit_returns_same_tenant() {
     let pool = common::dev_pool().await;
     let raw_key = format!("test-key-cache-{}", Uuid::new_v4());
     let hash = hash_api_key(&raw_key);
-    let tenant_id = insert_test_tenant(&pool, "Test Cache Hit", &hash, true).await;
+    let tenant_id = insert_test_tenant(&pool, "Test Cache Hit", &raw_key, &hash, true).await;
 
     let resolver = TenantResolver::new(pool.clone());
 
@@ -117,7 +120,7 @@ async fn resolve_inactive_tenant_returns_none() {
     let pool = common::dev_pool().await;
     let raw_key = format!("test-key-inactive-{}", Uuid::new_v4());
     let hash = hash_api_key(&raw_key);
-    let tenant_id = insert_test_tenant(&pool, "Test Inactive", &hash, false).await;
+    let tenant_id = insert_test_tenant(&pool, "Test Inactive", &raw_key, &hash, false).await;
 
     let resolver = TenantResolver::new(pool.clone());
     let result = resolver.resolve(&raw_key).await;
@@ -134,7 +137,7 @@ async fn resolve_expired_cache_entry_re_queries_db() {
     let pool = common::dev_pool().await;
     let raw_key = format!("test-key-ttl-{}", Uuid::new_v4());
     let hash = hash_api_key(&raw_key);
-    let tenant_id = insert_test_tenant(&pool, "Test TTL", &hash, true).await;
+    let tenant_id = insert_test_tenant(&pool, "Test TTL", &raw_key, &hash, true).await;
 
     let resolver = TenantResolver::new(pool.clone());
 

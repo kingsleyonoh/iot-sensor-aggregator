@@ -14,8 +14,11 @@ pub mod validation;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::http::{Method, header};
 use axum::routing::{get, post, put};
 use metrics_exporter_prometheus::PrometheusHandle;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::limit::RequestBodyLimitLayer;
 
 use crate::state::AppState;
 
@@ -71,8 +74,22 @@ pub fn router(state: Arc<AppState>, prom_handle: PrometheusHandle) -> Router {
                 .delete(alert_rules::delete_handler),
         );
 
+    // CORS: restrictive defaults (backend API, no browser clients)
+    let cors = CorsLayer::new()
+        .allow_origin(AllowOrigin::list(Vec::<header::HeaderValue>::new()))
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::HeaderName::from_static("x-api-key"),
+        ]);
+
+    // Request body size limit: 1 MB
+    let body_limit = RequestBodyLimitLayer::new(1_048_576);
+
     public_routes
         .merge(protected_routes)
         .with_state(state)
         .merge(metrics_route)
+        .layer(cors)
+        .layer(body_limit)
 }

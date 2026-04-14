@@ -22,8 +22,9 @@ async fn tenant(pool: &PgPool, name: &str) -> (Uuid, String) {
     let key = format!("iot_sk_test_{}", Uuid::new_v4());
     let salt = SaltString::generate(&mut OsRng);
     let hash = Argon2::default().hash_password(key.as_bytes(), &salt).expect("hash").to_string();
-    sqlx::query("INSERT INTO tenants (id,name,api_key_hash,is_active) VALUES ($1,$2,$3,true)")
-        .bind(id).bind(name).bind(&hash).execute(pool).await.expect("ins tenant");
+    let prefix = common::api_key_prefix(&key);
+    sqlx::query("INSERT INTO tenants (id,name,api_key_hash,api_key_prefix,is_active) VALUES ($1,$2,$3,$4,true)")
+        .bind(id).bind(name).bind(&hash).bind(&prefix).execute(pool).await.expect("ins tenant");
     (id, key)
 }
 

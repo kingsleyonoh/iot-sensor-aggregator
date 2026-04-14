@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use sqlx::PgPool;
 
+use crate::api::rate_limit::RateLimiter;
 use crate::shared::notifications::NotificationEmitter;
 use crate::shared::tenant::TenantResolver;
 use crate::shared::workflows::WorkflowTrigger;
@@ -30,6 +31,9 @@ pub struct AppState {
     /// Fire-and-forget HTTP client for the Workflow Engine.
     pub workflow_trigger: WorkflowTrigger,
 
+    /// In-memory rate limiter keyed by API key.
+    pub rate_limiter: RateLimiter,
+
     /// Server start time for uptime calculation.
     start_time: Mutex<Option<Instant>>,
 
@@ -53,6 +57,7 @@ impl AppState {
             tenant_resolver,
             notification_emitter,
             workflow_trigger,
+            rate_limiter: RateLimiter::new(),
             start_time: Mutex::new(None),
             nats_connected: AtomicBool::new(false),
             self_registration_enabled: AtomicBool::new(false),

@@ -34,13 +34,16 @@ async fn insert_test_tenant(pool: &PgPool, tenant_id: Uuid) -> String {
         .expect("Failed to hash API key")
         .to_string();
 
+    let prefix = common::api_key_prefix(&api_key);
+
     sqlx::query(
-        "INSERT INTO tenants (id, name, api_key_hash, is_active) \
-         VALUES ($1, 'integration-test', $2, true) \
+        "INSERT INTO tenants (id, name, api_key_hash, api_key_prefix, is_active) \
+         VALUES ($1, 'integration-test', $2, $3, true) \
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(tenant_id)
     .bind(&hash)
+    .bind(&prefix)
     .execute(pool)
     .await
     .expect("Failed to insert test tenant");
@@ -114,6 +117,7 @@ async fn consumer_ingests_message_and_writes_to_db() {
         if let Err(e) = run_consumer(
             &consumer_nats_url,
             &consumer_subject,
+            None,
             consumer_resolver,
             consumer_buffer,
             consumer_pool,
@@ -232,6 +236,7 @@ async fn consumer_drops_message_with_invalid_tenant_key() {
         if let Err(e) = run_consumer(
             &consumer_nats_url,
             &consumer_subject,
+            None,
             consumer_resolver,
             consumer_buffer,
             consumer_pool,

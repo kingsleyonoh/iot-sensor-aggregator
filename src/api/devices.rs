@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::api::middleware::AuthenticatedTenant;
 use crate::api::pagination::{Cursor, PaginatedResponse, PaginationParams};
-use crate::api::validation::{collect_error, fail_if_errors, require_non_empty};
+use crate::api::validation::{collect_error, fail_if_errors, require_max_length, require_non_empty};
 use crate::shared::errors::AppError;
 use crate::state::AppState;
 
@@ -98,10 +98,15 @@ pub async fn create_handler(
 
     let mut errors = Vec::new();
     collect_error(&mut errors, require_non_empty("name", &name_raw));
+    collect_error(&mut errors, require_max_length("name", &name_raw, 255));
     collect_error(
         &mut errors,
         require_non_empty("device_type", &device_type_raw),
     );
+    collect_error(&mut errors, require_max_length("device_type", &device_type_raw, 128));
+    if let Some(ref loc) = body.location {
+        collect_error(&mut errors, require_max_length("location", loc, 512));
+    }
     fail_if_errors(errors)?;
 
     let name = name_raw.trim().to_string();
@@ -257,6 +262,19 @@ pub async fn update_handler(
     .fetch_optional(&state.pool)
     .await?
     .ok_or_else(|| AppError::DeviceNotFound(device_id.to_string()))?;
+
+    // Validate max lengths on provided fields
+    let mut errors = Vec::new();
+    if let Some(ref n) = body.name {
+        collect_error(&mut errors, require_max_length("name", n, 255));
+    }
+    if let Some(ref dt) = body.device_type {
+        collect_error(&mut errors, require_max_length("device_type", dt, 128));
+    }
+    if let Some(ref loc) = body.location {
+        collect_error(&mut errors, require_max_length("location", loc, 512));
+    }
+    fail_if_errors(errors)?;
 
     // Build update with COALESCE for optional fields
     let name = body.name.unwrap_or(existing.name.clone());

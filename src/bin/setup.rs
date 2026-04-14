@@ -46,20 +46,31 @@ async fn tenant_count(pool: &PgPool) -> Result<i64, sqlx::Error> {
     Ok(row.0)
 }
 
-/// Create a tenant with the given nameirtual API key hash.
+/// Extract the prefix from an API key for fast DB lookup.
+fn extract_api_key_prefix(api_key: &str) -> String {
+    if let Some(rest) = api_key.strip_prefix("iot_sk_") {
+        rest.chars().take(8).collect()
+    } else {
+        api_key.chars().take(8).collect()
+    }
+}
+
+/// Create a tenant with the given name and API key hash.
 async fn create_tenant(
     pool: &PgPool,
     name: &str,
     api_key_hash: &str,
+    api_key_prefix: &str,
 ) -> Result<Uuid, sqlx::Error> {
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO tenants (id, name, api_key_hash, is_active) \
-         VALUES ($1, $2, $3, true)",
+        "INSERT INTO tenants (id, name, api_key_hash, api_key_prefix, is_active) \
+         VALUES ($1, $2, $3, $4, true)",
     )
     .bind(id)
     .bind(name)
     .bind(api_key_hash)
+    .bind(api_key_prefix)
     .execute(pool)
     .await?;
     Ok(id)
@@ -101,16 +112,17 @@ async fn main() {
         return;
     }
 
-    // Generate API key and hash it
+    // Generate API key, hash it, and extract prefix
     let api_key = generate_api_key();
     let api_key_hash = hash_api_key(&api_key).unwrap_or_else(|e| {
         eprintln!("ERROR: {e}");
         std::process::exit(1);
     });
+    let api_key_prefix = extract_api_key_prefix(&api_key);
 
     // Create the default tenant
     let tenant_id =
-        create_tenant(&pool, "Default", &api_key_hash)
+        create_tenant(&pool, "Default", &api_key_hash, &api_key_prefix)
             .await
             .unwrap_or_else(|e| {
                 eprintln!("ERROR: Failed to create tenant: {e}");

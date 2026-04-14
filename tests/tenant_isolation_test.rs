@@ -31,13 +31,16 @@ async fn insert_tenant(pool: &PgPool, name: &str) -> (Uuid, String) {
         .expect("Failed to hash API key")
         .to_string();
 
+    let prefix = common::api_key_prefix(&api_key);
+
     sqlx::query(
-        "INSERT INTO tenants (id, name, api_key_hash, is_active) \
-         VALUES ($1, $2, $3, true)",
+        "INSERT INTO tenants (id, name, api_key_hash, api_key_prefix, is_active) \
+         VALUES ($1, $2, $3, $4, true)",
     )
     .bind(tenant_id)
     .bind(name)
     .bind(&hash)
+    .bind(&prefix)
     .execute(pool)
     .await
     .expect("Failed to insert test tenant");

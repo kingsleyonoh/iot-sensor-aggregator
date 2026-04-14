@@ -20,11 +20,12 @@ pub async fn ensure_device_registered(
     device_id: Uuid,
     tenant_id: Uuid,
 ) -> Result<(), sqlx::Error> {
-    // Check if device already exists (fast path)
+    // Check if device already exists for this tenant (fast path)
     let exists: Option<(Uuid,)> = sqlx::query_as(
-        "SELECT id FROM devices WHERE id = $1 LIMIT 1",
+        "SELECT id FROM devices WHERE id = $1 AND tenant_id = $2 LIMIT 1",
     )
     .bind(device_id)
+    .bind(tenant_id)
     .fetch_optional(pool)
     .await?;
 

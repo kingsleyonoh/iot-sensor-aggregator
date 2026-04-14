@@ -49,8 +49,14 @@ pub fn validate_reading(value: f64, metric: &str, unit: &str) -> Result<(), Stri
     if metric.trim().is_empty() {
         return Err("metric must not be empty".to_string());
     }
+    if metric.len() > 128 {
+        return Err(format!("metric exceeds max length 128 (got {})", metric.len()));
+    }
     if unit.trim().is_empty() {
         return Err("unit must not be empty".to_string());
+    }
+    if unit.len() > 64 {
+        return Err(format!("unit exceeds max length 64 (got {})", unit.len()));
     }
     Ok(())
 }
@@ -87,16 +93,25 @@ pub fn parse_sensor_message(
 /// devices, and pushes into the batch buffer. After each successful
 /// flush, passes the batch to the anomaly detector. Invalid messages
 /// are logged at `warn` and dropped.
+#[allow(clippy::too_many_arguments)]
 pub async fn run_consumer(
     nats_url: &str,
     subject: &str,
+    nats_token: Option<&str>,
     tenant_resolver: Arc<TenantResolver>,
     batch_buffer: Arc<BatchBuffer>,
     pool: PgPool,
     notification_emitter: NotificationEmitter,
     workflow_trigger: WorkflowTrigger,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let client = async_nats::connect(nats_url).await?;
+    let client = if let Some(token) = nats_token {
+        async_nats::ConnectOptions::new()
+            .token(token.to_string())
+            .connect(nats_url)
+            .await?
+    } else {
+        async_nats::connect(nats_url).await?
+    };
     let mut subscriber = client.subscribe(subject.to_string()).await?;
 
     info!(subject, "NATS consumer subscribed");

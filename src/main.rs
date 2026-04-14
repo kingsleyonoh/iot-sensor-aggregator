@@ -87,6 +87,7 @@ async fn main() {
     let consumer_buffer = Arc::clone(&batch_buffer);
     let nats_url = config.nats_url.clone();
     let nats_subject = config.nats_subject.clone();
+    let nats_token = config.nats_token.clone();
     let consumer_pool = db_pool.clone();
     let consumer_notifier = app_state.notification_emitter.clone();
     let consumer_workflow = app_state.workflow_trigger.clone();
@@ -96,6 +97,7 @@ async fn main() {
         if let Err(e) = run_consumer(
             &nats_url,
             &nats_subject,
+            nats_token.as_deref(),
             consumer_resolver,
             consumer_buffer,
             consumer_pool,

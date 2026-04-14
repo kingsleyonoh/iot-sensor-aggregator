@@ -1,6 +1,11 @@
 services:
   iot-sensor-aggregator:
     image: ghcr.io/kingsleyonoh/iot-sensor-aggregator:latest
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
     environment:
       - DATABASE_URL=postgresql://postgres:${DB_PASSWORD}@timescaledb:5432/iot
       - NATS_URL=nats://nats:4222
@@ -11,7 +16,7 @@ services:
       - BATCH_SIZE=100
       - BATCH_FLUSH_MS=500
       - ALERT_COOLDOWN_MINUTES=15
-      - SELF_REGISTRATION_ENABLED=true
+      - SELF_REGISTRATION_ENABLED=${SELF_REGISTRATION_ENABLED:-false}
       - NOTIFICATION_HUB_URL=http://notification-hub:3000
       - NOTIFICATION_HUB_API_KEY=${IOT_HUB_API_KEY}
       - NOTIFICATION_HUB_ENABLED=true
@@ -35,12 +40,22 @@ services:
 
   nats:
     image: nats:2-alpine
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
     networks:
       - internal
     restart: unless-stopped
 
   timescaledb:
     image: timescale/timescaledb:latest-pg16
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '1.0'
     environment:
       - POSTGRES_DB=iot
       - POSTGRES_PASSWORD=${DB_PASSWORD}

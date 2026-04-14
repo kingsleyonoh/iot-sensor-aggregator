@@ -122,6 +122,21 @@ pub fn require_non_empty(field: &str, value: &str) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Validate that a string does not exceed a maximum length.
+/// Returns `Err(AppError::ValidationError)` with the field name if too long.
+pub fn require_max_length(field: &str, value: &str, max_len: usize) -> Result<(), AppError> {
+    if value.len() > max_len {
+        return Err(AppError::ValidationError {
+            message: format!("'{field}' exceeds maximum length of {max_len}"),
+            details: vec![format!(
+                "{field}: length {} exceeds maximum {max_len}",
+                value.len()
+            )],
+        });
+    }
+    Ok(())
+}
+
 /// Validate that a floating-point value is finite (not NaN or Infinity).
 pub fn require_finite(field: &str, value: f64) -> Result<(), AppError> {
     if !value.is_finite() {

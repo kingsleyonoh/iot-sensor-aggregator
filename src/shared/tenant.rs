@@ -41,11 +41,13 @@ impl CachedTenant {
 
 /// Row type for the tenants query.
 #[derive(Debug, sqlx::FromRow)]
+#[allow(dead_code)]
 struct TenantRow {
     id: Uuid,
     name: String,
     api_key_hash: String,
     is_active: Option<bool>,
+    api_key_prefix: Option<String>,
 }
 
 /// Resolves API keys to tenant identities.
@@ -101,12 +103,101 @@ impl TenantResolver {
         self.cache.clear();
     }
 
-    /// Query active tenants from DB and verify the API key against
-    /// each stored argon2 hash. On match, cache and return the tenant.
+    /// Extract the prefix from an API key.
+    ///
+    /// For keys with `iot_sk_` prefix, returns the first 8 chars
+    /// after the prefix. For other keys, returns the first 8 chars.
+    fn extract_prefix(api_key: &str) -> String {
+        if let Some(rest) = api_key.strip_prefix("iot_sk_") {
+            rest.chars().take(8).collect()
+        } else {
+            api_key.chars().take(8).collect()
+        }
+    }
+
+    /// Try to verify a single tenant row. On match, cache and return.
+    fn try_verify_and_cache(
+        &self,
+        api_key: &str,
+        row: &TenantRow,
+    ) -> Option<Tenant> {
+        let argon2 = Argon2::default();
+        let parsed_hash = match PasswordHash::new(&row.api_key_hash) {
+            Ok(h) => h,
+            Err(e) => {
+                warn!(
+                    tenant_id = %row.id,
+                    error = %e,
+                    "Invalid stored hash format"
+                );
+                return None;
+            }
+        };
+
+        if argon2
+            .verify_password(api_key.as_bytes(), &parsed_hash)
+            .is_ok()
+        {
+            let tenant = Tenant {
+                id: row.id,
+                name: row.name.clone(),
+                is_active: row.is_active.unwrap_or(true),
+            };
+
+            self.cache.insert(
+                api_key.to_string(),
+                CachedTenant {
+                    tenant: tenant.clone(),
+                    cached_at: Instant::now(),
+                },
+            );
+
+            debug!(tenant_id = %tenant.id, "Resolved tenant from DB");
+            return Some(tenant);
+        }
+
+        None
+    }
+
+    /// Query active tenants from DB and verify the API key.
+    ///
+    /// Uses a two-phase approach:
+    /// 1. Try prefix-based lookup (few rows with matching prefix).
+    /// 2. Fall back to scan for legacy tenants without a prefix
+    ///    (bounded to 50 rows to prevent DoS).
     async fn lookup_from_db(&self, api_key: &str) -> Option<Tenant> {
+        let prefix = Self::extract_prefix(api_key);
+
+        // Phase 1: Prefix-based lookup (fast path — typically 1 row)
         let rows = sqlx::query_as::<_, TenantRow>(
-            "SELECT id, name, api_key_hash, is_active \
-             FROM tenants WHERE is_active = true",
+            "SELECT id, name, api_key_hash, is_active, api_key_prefix \
+             FROM tenants \
+             WHERE api_key_prefix = $1 AND is_active = true",
+        )
+        .bind(&prefix)
+        .fetch_all(&self.pool)
+        .await;
+
+        match rows {
+            Ok(rs) => {
+                for r in &rs {
+                    if let Some(tenant) = self.try_verify_and_cache(api_key, r) {
+                        return Some(tenant);
+                    }
+                }
+            }
+            Err(e) => {
+                warn!(error = %e, "Failed prefix lookup for tenant");
+            }
+        }
+
+        // Phase 2: Legacy fallback — scan tenants without a prefix
+        // Bounded to 50 rows to prevent unbounded argon2 iteration.
+        let rows = sqlx::query_as::<_, TenantRow>(
+            "SELECT id, name, api_key_hash, is_active, api_key_prefix \
+             FROM tenants \
+             WHERE api_key_prefix IS NULL AND is_active = true \
+             LIMIT 50",
         )
         .fetch_all(&self.pool)
         .await;
@@ -114,46 +205,13 @@ impl TenantResolver {
         let rows = match rows {
             Ok(r) => r,
             Err(e) => {
-                warn!(error = %e, "Failed to query tenants");
+                warn!(error = %e, "Failed to query tenants (fallback)");
                 return None;
             }
         };
 
-        let argon2 = Argon2::default();
-
-        for row in rows {
-            let parsed_hash = match PasswordHash::new(&row.api_key_hash) {
-                Ok(h) => h,
-                Err(e) => {
-                    warn!(
-                        tenant_id = %row.id,
-                        error = %e,
-                        "Invalid stored hash format"
-                    );
-                    continue;
-                }
-            };
-
-            if argon2
-                .verify_password(api_key.as_bytes(), &parsed_hash)
-                .is_ok()
-            {
-                let tenant = Tenant {
-                    id: row.id,
-                    name: row.name,
-                    is_active: row.is_active.unwrap_or(true),
-                };
-
-                // Cache the resolved tenant
-                self.cache.insert(
-                    api_key.to_string(),
-                    CachedTenant {
-                        tenant: tenant.clone(),
-                        cached_at: Instant::now(),
-                    },
-                );
-
-                debug!(tenant_id = %tenant.id, "Resolved tenant from DB");
+        for r in &rows {
+            if let Some(tenant) = self.try_verify_and_cache(api_key, r) {
                 return Some(tenant);
             }
         }

@@ -14,7 +14,7 @@ use crate::api::middleware::AuthenticatedTenant;
 use crate::api::pagination::{Cursor, PaginatedResponse};
 use crate::api::validation::{
     ConditionType, Severity, collect_error, fail_if_errors,
-    require_finite, require_non_empty,
+    require_finite, require_max_length, require_non_empty,
 };
 use crate::shared::errors::AppError;
 use crate::state::AppState;
@@ -163,6 +163,7 @@ pub async fn create_handler(
     let mut errors = Vec::new();
 
     collect_error(&mut errors, require_non_empty("metric", &metric_raw));
+    collect_error(&mut errors, require_max_length("metric", &metric_raw, 128));
     collect_error(&mut errors, require_non_empty("condition_type", &ct_raw));
     if !ct_raw.is_empty() { validate_condition_type(&mut errors, &ct_raw); }
     if let Some(ref sev) = body.severity { validate_severity(&mut errors, sev); }
@@ -209,6 +210,7 @@ pub async fn update_handler(
     .ok_or_else(|| AppError::RuleNotFound(rule_id.to_string()))?;
 
     let mut errors = Vec::new();
+    if let Some(ref m) = body.metric { collect_error(&mut errors, require_max_length("metric", m, 128)); }
     if let Some(ref ct) = body.condition_type { validate_condition_type(&mut errors, ct); }
     if let Some(ref sev) = body.severity { validate_severity(&mut errors, sev); }
     if let Some(tv) = body.threshold_value { collect_error(&mut errors, require_finite("threshold_value", tv)); }

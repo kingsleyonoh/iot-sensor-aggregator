@@ -27,8 +27,9 @@ async fn insert_test_tenant(pool: &PgPool, name: &str) -> (Uuid, String) {
         .hash_password(raw_key.as_bytes(), &salt)
         .expect("hash failed")
         .to_string();
-    sqlx::query("INSERT INTO tenants (id, name, api_key_hash, is_active) VALUES ($1,$2,$3,true)")
-        .bind(id).bind(name).bind(&hash)
+    let prefix = common::api_key_prefix(&raw_key);
+    sqlx::query("INSERT INTO tenants (id, name, api_key_hash, api_key_prefix, is_active) VALUES ($1,$2,$3,$4,true)")
+        .bind(id).bind(name).bind(&hash).bind(&prefix)
         .execute(pool).await.expect("insert tenant");
     (id, raw_key)
 }

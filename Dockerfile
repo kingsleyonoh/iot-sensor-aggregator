@@ -39,6 +39,9 @@ COPY --from=builder /app/migrations ./migrations
 COPY --from=builder /app/.env.example .env.example
 COPY --from=builder /usr/local/cargo/bin/sqlx /usr/local/bin/sqlx
 
+RUN useradd -m -r appuser
+USER appuser
+
 EXPOSE 3000
 
 # Run migrations then start the service

@@ -71,6 +71,18 @@ pub async fn dev_pool() -> PgPool {
         .expect("Failed to connect to dev TimescaleDB")
 }
 
+/// Extract the prefix from an API key (first 8 chars after "iot_sk_").
+/// Used by test helpers to store `api_key_prefix` in the tenants table
+/// for fast lookup via TenantResolver.
+#[allow(dead_code)]
+pub fn api_key_prefix(api_key: &str) -> String {
+    if let Some(rest) = api_key.strip_prefix("iot_sk_") {
+        rest.chars().take(8).collect()
+    } else {
+        api_key.chars().take(8).collect()
+    }
+}
+
 /// Create a test-ready AppState with disabled ecosystem integrations.
 #[allow(dead_code)]
 pub fn test_app_state(pool: PgPool, resolver: TenantResolver) -> Arc<AppState> {

@@ -56,6 +56,11 @@ impl FromRequestParts<Arc<AppState>> for AuthenticatedTenant {
             return Err(AppError::Unauthorized);
         }
 
+        // Check rate limit: 100 requests/min per API key
+        if !state.rate_limiter.check(api_key, 100) {
+            return Err(AppError::RateLimited);
+        }
+
         Ok(AuthenticatedTenant(tenant))
     }
 }

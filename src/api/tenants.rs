@@ -16,7 +16,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::api::middleware::AuthenticatedTenant;
-use crate::api::validation::require_non_empty;
+use crate::api::validation::{require_max_length, require_non_empty};
 use crate::shared::errors::AppError;
 use crate::state::AppState;
 
@@ -58,9 +58,15 @@ pub async fn register_handler(
         return Err(AppError::RegistrationDisabled);
     }
 
+    // Stricter rate limit for public registration: 10/min globally
+    if !state.rate_limiter.check("__registration__", 10) {
+        return Err(AppError::RateLimited);
+    }
+
     // Validate name
     let name = body.name.unwrap_or_default();
     require_non_empty("name", &name)?;
+    require_max_length("name", &name, 255)?;
     let name = name.trim().to_string();
 
     // Generate random API key with iot_sk_ prefix
@@ -69,15 +75,19 @@ pub async fn register_handler(
     // Hash the key with argon2
     let key_hash = hash_api_key(&raw_key)?;
 
+    // Extract prefix for fast lookup (first 8 chars after "iot_sk_")
+    let key_prefix = extract_api_key_prefix(&raw_key);
+
     // Insert into database
     let tenant_id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO tenants (id, name, api_key_hash, is_active) \
-         VALUES ($1, $2, $3, true)",
+        "INSERT INTO tenants (id, name, api_key_hash, api_key_prefix, is_active) \
+         VALUES ($1, $2, $3, $4, true)",
     )
     .bind(tenant_id)
     .bind(&name)
     .bind(&key_hash)
+    .bind(&key_prefix)
     .execute(&state.pool)
     .await
     .map_err(|e| {
@@ -146,6 +156,18 @@ fn generate_api_key() -> String {
     let random_bytes: [u8; 16] = rng.random();
     let hex: String = random_bytes.iter().map(|b| format!("{b:02x}")).collect();
     format!("iot_sk_{hex}")
+}
+
+/// Extract the prefix from an API key for fast DB lookup.
+///
+/// For keys with `iot_sk_` prefix, returns the first 8 chars after
+/// the prefix. For other keys, returns the first 8 chars.
+fn extract_api_key_prefix(api_key: &str) -> String {
+    if let Some(rest) = api_key.strip_prefix("iot_sk_") {
+        rest.chars().take(8).collect()
+    } else {
+        api_key.chars().take(8).collect()
+    }
 }
 
 /// Hash an API key with argon2.
