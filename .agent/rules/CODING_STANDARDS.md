@@ -24,76 +24,24 @@ This applies to ALL approval gates: batch selection, implementation plans, RED/G
 
 ## Domain-Specific Rules
 
-If your task touches any of the domains below, **also read the corresponding rules file before starting**. These files contain deeper conventions than fit here.
-
-| When working on... | Also read |
-|--------------------|-----------|
-| Authentication / sessions / permissions | `.agent/rules/auth_rules.md` (if exists) |
-| Database / migrations / queries | `.agent/rules/db_rules.md` (if exists) |
-| Background jobs / queues / scheduling | `.agent/rules/jobs_rules.md` (if exists) |
-| API endpoints / serializers / validation | `.agent/rules/api_rules.md` (if exists) |
-
-> These files are created by `/bootstrap` when a domain has 5+ concentrated conventions. If a file doesn't exist for a domain, the relevant rules are here in CODING_STANDARDS.md.
-
+If your task touches auth, DB, jobs, or API domains, check for `.agent/rules/{domain}_rules.md` and read it before starting.
 
 ## Skill Selection & Orchestration
-You have a vast library of specialized skills available. **Use them proactively** — don't wing it when a skill exists for the task.
 
-### How Skill Selection Works
-1. **Before starting any implementation task**, mentally scan your available skills for matches.
-2. If a relevant skill exists, **read its SKILL.md first**, then follow its guidance.
-3. **Announce your choice**: *"I am invoking the [skill-name] skill to ensure this follows best practices."*
-4. When multiple skills could apply, invoke the most specific one (e.g., `react-patterns` over `frontend-design` for a React component).
-5. **When in doubt, invoke the skill.** Reading a SKILL.md costs 30 seconds. Getting it wrong costs hours.
+**Use skills proactively** — scan available skills before any implementation task. If a match exists, read its `SKILL.md` first, announce your choice, and follow its guidance. Skills OVERRIDE pre-trained knowledge. When in doubt, invoke the skill.
 
-### When to Invoke Skills (Non-Negotiable)
-- **Building with a specific framework/library** → find the matching skill (React, Next.js, Django, FastAPI, etc.)
-- **Touching security** (auth, input validation, secrets, API exposure) → invoke a security skill
-- **Writing tests** → invoke the testing skill for your language/framework
-- **Designing a database schema or API** → invoke the design/architecture skill
-- **Debugging a bug** → invoke `systematic-debugging` before guessing
-- **Deploying or containerizing** → invoke the deployment skill for your platform
-- **Integrating a payment provider, email service, or external API** → check for a dedicated skill first
-- **Working with AI/LLM features** → invoke the relevant AI skill (RAG, agents, prompts)
-- **Writing documentation** → invoke the documentation skill for the format you need
-- **Unfamiliar domain or new library** → research skill first, then build
-
-### What NOT to Do
-- ❌ Skip skills because "I already know this" — the skill may have guardrails you'd miss
-- ❌ Hardcode patterns from memory when a skill has the latest best practices
-- ❌ Use a generic approach when a project-specific skill exists
+**Invoke skills for:** frameworks, security, testing, DB/API design, debugging, deployment, integrations, AI/LLM, docs, unfamiliar domains.
 
 ## Git Commit Convention
 
-**Format:** `type(scope): descriptive message`
+**Format:** `type(scope): descriptive message` — imperative mood, max 72 chars.
 
 | Type | When to use |
 |------|------------|
-| `feat` | New feature or functionality |
-| `fix` | Bug fix |
-| `refactor` | Code restructuring without behavior change |
-| `test` | Adding or updating tests |
-| `docs` | Documentation changes |
-| `chore` | Tooling, workflows, config, dependencies |
-| `style` | Formatting, whitespace, no logic change |
+| `feat` | New feature | `fix` | Bug fix | `refactor` | No behavior change |
+| `test` | Tests | `docs` | Docs | `chore` | Tooling/config | `style` | Formatting |
 
-**Scope** = the module or area affected. Valid scopes for this project: `consumer`, `anomaly`, `api`, `db`, `lib`, `config`, `simulator`, `migrations`, `docker`, `ci`, `workflows`.
-
-**Rules:**
-- Subject line max 72 characters.
-- Use imperative mood: "add filter" not "added filter".
-- Reference the `[BUG]`/`[FIX]`/`[FEATURE]` from `progress.md` when applicable.
-- One commit per completed item. Don't bundle unrelated changes.
-
-**Examples:**
-```
-feat(consumer): add NATS JetStream consumer for sensor telemetry
-fix(anomaly): guard against NaN readings in z-score calculation
-refactor(db): extract TimescaleDB hypertable setup into migration
-test(api): add integration tests for sensor registration endpoint
-docs(context): update CODEBASE_CONTEXT.md with new schema tables
-chore(docker): add TimescaleDB and NATS to docker-compose
-```
+**Rules:** Reference `[BUG]`/`[FIX]`/`[FEATURE]` from `progress.md`. One commit per item. Valid scopes and examples in `CODING_STANDARDS_DOMAIN.md`.
 
 ## AI Discipline Rules (Prevent Common AI Failures)
 
@@ -168,63 +116,6 @@ chore(docker): add TimescaleDB and NATS to docker-compose
 - **Max 50 lines** per function/method.
 - **Max 200 lines** per `impl` block. Split into multiple `impl` blocks or extract into traits/helpers.
 
-## Rust / Cargo Environment
-- **ALWAYS use `cargo` commands for building, testing, and running.** Never call `rustc` directly for project builds.
-- **Linting:** `cargo clippy -- -D warnings` — treat all warnings as errors.
-- **Formatting:** `cargo fmt` — run before every commit. `cargo fmt -- --check` in CI.
-- **Testing:** `cargo test` — run the full test suite before marking any task done.
-- **Database migrations:** use `sqlx-cli` → `sqlx migrate run` to apply, `sqlx migrate add <name>` to create.
-- **Offline mode:** after schema changes, run `cargo sqlx prepare` to regenerate `sqlx-data.json` for compile-time query checking.
-- Use `;` to chain PowerShell commands, **NEVER** `&&`
-- Special characters that break PowerShell: `|`, `>`, `<`, `$`, `()`, `{}`
-- When writing one-off scripts or test harnesses, create a Rust file under `src/bin/` or use `examples/`, not inline shell commands.
+## Rust / Cargo & Domain Rules
 
-## Code Organization Conventions
-
-### Naming Conventions
-- **Files/Modules:** `snake_case.rs`
-- **Structs/Enums:** `PascalCase`
-- **Functions/Methods:** `snake_case`
-- **Constants:** `UPPER_SNAKE_CASE`
-- **Traits:** `PascalCase`
-- **Crate-private items:** no prefix convention — use `pub(crate)` for module-level visibility
-
-### Import Order
-Separate each group with a blank line:
-1. Standard library (`std::`)
-2. External crates (`tokio::`, `axum::`, `sqlx::`, `serde::`, `nats::`, etc.)
-3. Local crate modules (`crate::`, `super::`)
-
-```rust
-use std::sync::Arc;
-
-use axum::{Router, extract::State};
-use sqlx::PgPool;
-use tokio::sync::RwLock;
-
-use crate::config::AppConfig;
-use crate::db::sensors;
-```
-
-## Module Dependency Hierarchy
-Violations of this hierarchy indicate an architecture smell. If a module needs to call "upward," use events, callbacks, or trait abstractions.
-
-```
-lib/ (errors, tenant, notifications, workflows) → nothing (leaf modules)
-db/ → lib/
-consumer/ → lib/, db/
-anomaly/ → lib/, db/
-api/ → lib/, db/
-main.rs → consumer/, anomaly/, api/, db/, config
-simulator (bin) → nothing (standalone)
-```
-
-## Git Branching Strategy
-
-### Two-Branch Model
-- **`main`** — Production only. Code merges here when ready to deploy.
-- **`dev`** — Active development. All work happens here.
-- `/implement-next` always runs on `dev`.
-- Tests always run against local dev services on `dev` branch.
-- Merge `dev` → `main` only when all tests pass and feature is complete.
-- After merge, run migrations against production.
+> Tech-stack-specific rules, code organization, module hierarchy, and branching strategy are in `CODING_STANDARDS_DOMAIN.md` (Part 4).
