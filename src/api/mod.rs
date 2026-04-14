@@ -1,8 +1,10 @@
+pub mod aggregates;
 pub mod devices;
 pub mod health;
 pub mod middleware;
 pub mod pagination;
 pub mod rate_limit;
+pub mod readings;
 pub mod tenants;
 pub mod validation;
 
@@ -33,7 +35,14 @@ pub fn router(state: Arc<AppState>) -> Router {
     let protected_routes = Router::new()
         .route("/api/tenants/me", get(tenants::me_handler))
         .route("/api/devices", get(devices::list_handler).post(devices::create_handler))
-        .route("/api/devices/{id}", get(devices::get_handler).put(devices::update_handler));
+        .route(
+            "/api/devices/{id}",
+            get(devices::get_handler)
+                .put(devices::update_handler)
+                .delete(devices::delete_handler),
+        )
+        .route("/api/readings", get(readings::list_handler))
+        .route("/api/aggregates", get(aggregates::list_handler));
 
     public_routes.merge(protected_routes).with_state(state)
 }

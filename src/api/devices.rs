@@ -289,3 +289,31 @@ pub async fn update_handler(
 
     Ok(Json(updated.to_json()))
 }
+
+/// DELETE /api/devices/:id — soft-disable a device.
+///
+/// Sets `enabled = false` on the device. Does NOT delete readings.
+/// Returns `{ "disabled": true }` on success.
+/// Returns 404 if the device does not exist or belongs to another tenant.
+pub async fn delete_handler(
+    State(state): State<Arc<AppState>>,
+    AuthenticatedTenant(tenant): AuthenticatedTenant,
+    Path(device_id): Path<Uuid>,
+) -> Result<impl IntoResponse, AppError> {
+    // Verify device exists and belongs to this tenant
+    let result = sqlx::query(
+        "UPDATE devices SET enabled = false \
+         WHERE id = $1 AND tenant_id = $2 \
+         RETURNING id",
+    )
+    .bind(device_id)
+    .bind(tenant.id)
+    .fetch_optional(&state.pool)
+    .await?;
+
+    if result.is_none() {
+        return Err(AppError::DeviceNotFound(device_id.to_string()));
+    }
+
+    Ok(Json(serde_json::json!({ "disabled": true })))
+}

@@ -4,6 +4,7 @@
 //! binary (`main.rs`) and integration tests. The module hierarchy
 //! mirrors the project structure documented in `CODEBASE_CONTEXT.md`.
 
+pub mod anomaly;
 pub mod api;
 pub mod config;
 pub mod consumer;
