@@ -143,12 +143,15 @@ async fn consumer_ingests_message_and_writes_to_db() {
 
     client.flush().await.expect("Failed to flush NATS");
 
-    // Wait for the consumer to process the message.
-    // Argon2 hash verification is slow (~200ms), plus NATS delivery.
-    tokio::time::sleep(Duration::from_millis(5000)).await;
-
-    // Verify the reading was written to the database
-    let count = count_readings(&pool, tenant_id).await;
+    // Poll for the reading to appear (argon2 is slow under load).
+    let mut count = 0i64;
+    for _ in 0..30 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        count = count_readings(&pool, tenant_id).await;
+        if count > 0 {
+            break;
+        }
+    }
     assert_eq!(
         count, 1,
         "Expected 1 reading in DB after consuming message"
