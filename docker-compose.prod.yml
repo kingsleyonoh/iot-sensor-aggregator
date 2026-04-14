@@ -7,6 +7,10 @@ services:
       - HOST=0.0.0.0
       - PORT=3000
       - RUST_LOG=info
+      - RUST_LOG_FORMAT=json
+      - BATCH_SIZE=100
+      - BATCH_FLUSH_MS=500
+      - ALERT_COOLDOWN_MINUTES=15
       - SELF_REGISTRATION_ENABLED=true
       - NOTIFICATION_HUB_URL=http://notification-hub:3000
       - NOTIFICATION_HUB_API_KEY=${IOT_HUB_API_KEY}
