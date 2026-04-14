@@ -2,7 +2,6 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use argon2::password_hash::{SaltString, rand_core::OsRng};
@@ -16,7 +15,6 @@ use uuid::Uuid;
 
 use iot_sensor_aggregator::api;
 use iot_sensor_aggregator::shared::tenant::TenantResolver;
-use iot_sensor_aggregator::state::AppState;
 
 async fn tenant(pool: &PgPool, name: &str) -> (Uuid, String) {
     let id = Uuid::new_v4();
@@ -30,9 +28,9 @@ async fn tenant(pool: &PgPool, name: &str) -> (Uuid, String) {
 
 fn app(pool: PgPool) -> axum::Router {
     let r = TenantResolver::new(pool.clone());
-    let s = Arc::new(AppState::new(pool, r));
+    let s = common::test_app_state(pool, r);
     s.set_start_time(Instant::now());
-    api::router(s)
+    api::router(s, common::test_prom_handle())
 }
 
 async fn cleanup(pool: &PgPool, tid: Uuid) {

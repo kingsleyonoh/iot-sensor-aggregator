@@ -9,7 +9,9 @@ use iot_sensor_aggregator::config::AppConfig;
 use iot_sensor_aggregator::consumer::batch::BatchBuffer;
 use iot_sensor_aggregator::consumer::nats::run_consumer;
 use iot_sensor_aggregator::db::pool;
+use iot_sensor_aggregator::shared::notifications::NotificationEmitter;
 use iot_sensor_aggregator::shared::tenant::TenantResolver;
+use iot_sensor_aggregator::shared::workflows::WorkflowTrigger;
 use iot_sensor_aggregator::state::AppState;
 
 mod logging;
@@ -30,9 +32,31 @@ async fn main() {
 
     // Initialize shared utilities
     let tenant_resolver = TenantResolver::new(db_pool.clone());
+    let notification_emitter = NotificationEmitter::new(
+        config.notification_hub_enabled,
+        config.notification_hub_url.clone(),
+        config.notification_hub_api_key.clone().unwrap_or_default(),
+    );
+    let workflow_trigger = WorkflowTrigger::new(
+        config.workflow_engine_enabled,
+        config.workflow_engine_url.clone(),
+        config.workflow_engine_webhook_path.clone().unwrap_or_default(),
+        config.workflow_engine_webhook_secret.clone(),
+    );
+
+    // Install Prometheus metrics exporter
+    let prom_builder = metrics_exporter_prometheus::PrometheusBuilder::new();
+    let prom_handle = prom_builder
+        .install_recorder()
+        .expect("Failed to install Prometheus recorder");
 
     // Build shared application state
-    let app_state = Arc::new(AppState::new(db_pool.clone(), tenant_resolver));
+    let app_state = Arc::new(AppState::new(
+        db_pool.clone(),
+        tenant_resolver,
+        notification_emitter,
+        workflow_trigger,
+    ));
     app_state.set_start_time(Instant::now());
     app_state.set_self_registration_enabled(config.self_registration_enabled);
 
@@ -64,6 +88,8 @@ async fn main() {
     let nats_url = config.nats_url.clone();
     let nats_subject = config.nats_subject.clone();
     let consumer_pool = db_pool.clone();
+    let consumer_notifier = app_state.notification_emitter.clone();
+    let consumer_workflow = app_state.workflow_trigger.clone();
 
     tokio::spawn(async move {
         nats_state.set_nats_connected(true);
@@ -73,6 +99,8 @@ async fn main() {
             consumer_resolver,
             consumer_buffer,
             consumer_pool,
+            consumer_notifier,
+            consumer_workflow,
         )
         .await
         {
@@ -82,7 +110,7 @@ async fn main() {
     });
 
     // Build the router with all routes and middleware
-    let app = api::router(Arc::clone(&app_state));
+    let app = api::router(Arc::clone(&app_state), prom_handle);
 
     let addr: SocketAddr = format!("{}:{}", config.host, config.port)
         .parse()

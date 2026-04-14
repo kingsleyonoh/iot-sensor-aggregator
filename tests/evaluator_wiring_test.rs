@@ -12,6 +12,8 @@ use uuid::Uuid;
 
 use iot_sensor_aggregator::anomaly::evaluator::evaluate_batch;
 use iot_sensor_aggregator::consumer::batch::ValidatedReading;
+use iot_sensor_aggregator::shared::notifications::NotificationEmitter;
+use iot_sensor_aggregator::shared::workflows::WorkflowTrigger;
 
 /// Helper: insert a test tenant.
 async fn insert_test_tenant(pool: &PgPool) -> Uuid {
@@ -125,7 +127,13 @@ async fn evaluate_batch_no_rules_produces_no_alerts() {
         quality: "good".to_string(),
     }];
 
-    let alert_ids = evaluate_batch(&pool, &client, &readings)
+    let alert_ids = evaluate_batch(
+        &pool,
+        &client,
+        &readings,
+        &NotificationEmitter::new(false, String::new(), String::new()),
+        &WorkflowTrigger::new(false, String::new(), String::new(), None),
+    )
         .await
         .expect("evaluate_batch should succeed");
 
@@ -186,7 +194,13 @@ async fn evaluate_batch_threshold_violation_creates_alert() {
         quality: "good".to_string(),
     }];
 
-    let alert_ids = evaluate_batch(&pool, &client, &readings)
+    let alert_ids = evaluate_batch(
+        &pool,
+        &client,
+        &readings,
+        &NotificationEmitter::new(false, String::new(), String::new()),
+        &WorkflowTrigger::new(false, String::new(), String::new(), None),
+    )
         .await
         .expect("evaluate_batch should succeed");
 
@@ -257,7 +271,13 @@ async fn evaluate_batch_value_below_threshold_no_alert() {
         quality: "good".to_string(),
     }];
 
-    let alert_ids = evaluate_batch(&pool, &client, &readings)
+    let alert_ids = evaluate_batch(
+        &pool,
+        &client,
+        &readings,
+        &NotificationEmitter::new(false, String::new(), String::new()),
+        &WorkflowTrigger::new(false, String::new(), String::new(), None),
+    )
         .await
         .expect("evaluate_batch should succeed");
 
@@ -312,7 +332,13 @@ async fn evaluate_batch_cooldown_prevents_duplicate_alert() {
         quality: "good".to_string(),
     }];
 
-    let first_alerts = evaluate_batch(&pool, &client, &readings)
+    let first_alerts = evaluate_batch(
+        &pool,
+        &client,
+        &readings,
+        &NotificationEmitter::new(false, String::new(), String::new()),
+        &WorkflowTrigger::new(false, String::new(), String::new(), None),
+    )
         .await
         .expect("first evaluate_batch");
 
@@ -323,7 +349,13 @@ async fn evaluate_batch_cooldown_prevents_duplicate_alert() {
     );
 
     // Second batch — same reading, should be suppressed by cooldown
-    let second_alerts = evaluate_batch(&pool, &client, &readings)
+    let second_alerts = evaluate_batch(
+        &pool,
+        &client,
+        &readings,
+        &NotificationEmitter::new(false, String::new(), String::new()),
+        &WorkflowTrigger::new(false, String::new(), String::new(), None),
+    )
         .await
         .expect("second evaluate_batch");
 

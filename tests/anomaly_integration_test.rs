@@ -14,6 +14,16 @@ use uuid::Uuid;
 
 use iot_sensor_aggregator::anomaly::evaluator::evaluate_batch;
 use iot_sensor_aggregator::consumer::batch::ValidatedReading;
+use iot_sensor_aggregator::shared::notifications::NotificationEmitter;
+use iot_sensor_aggregator::shared::workflows::WorkflowTrigger;
+
+/// Disabled ecosystem integrations for testing.
+fn test_emitter() -> NotificationEmitter {
+    NotificationEmitter::new(false, String::new(), String::new())
+}
+fn test_trigger() -> WorkflowTrigger {
+    WorkflowTrigger::new(false, String::new(), String::new(), None)
+}
 
 async fn insert_tenant(pool: &PgPool, name: &str) -> Uuid {
     let id = Uuid::new_v4();
@@ -93,7 +103,7 @@ async fn above_threshold_fires_alert() {
 
     // Reading of 55 exceeds threshold of 50
     let readings = vec![make_reading(tid, did, "temperature", 55.0)];
-    let alert_ids = evaluate_batch(&pool, &nats, &readings).await.expect("evaluate_batch");
+    let alert_ids = evaluate_batch(&pool, &nats, &readings, &test_emitter(), &test_trigger()).await.expect("evaluate_batch");
 
     assert_eq!(alert_ids.len(), 1, "should fire exactly 1 alert");
     assert_eq!(alert_count_for_rule(&pool, rid).await, 1);
@@ -116,7 +126,7 @@ async fn below_threshold_fires_alert() {
     let rid = insert_rule(&pool, tid, Some(did), "temperature", "below_threshold", 10.0, 15).await;
 
     let readings = vec![make_reading(tid, did, "temperature", 5.0)];
-    let alert_ids = evaluate_batch(&pool, &nats, &readings).await.expect("evaluate_batch");
+    let alert_ids = evaluate_batch(&pool, &nats, &readings, &test_emitter(), &test_trigger()).await.expect("evaluate_batch");
 
     assert_eq!(alert_ids.len(), 1, "should fire exactly 1 alert");
     assert_eq!(alert_count_for_rule(&pool, rid).await, 1);
@@ -140,7 +150,7 @@ async fn reading_within_threshold_does_not_fire() {
 
     // Reading of 45 is below threshold of 50
     let readings = vec![make_reading(tid, did, "temperature", 45.0)];
-    let alert_ids = evaluate_batch(&pool, &nats, &readings).await.expect("evaluate_batch");
+    let alert_ids = evaluate_batch(&pool, &nats, &readings, &test_emitter(), &test_trigger()).await.expect("evaluate_batch");
 
     assert!(alert_ids.is_empty(), "should not fire alert for normal reading");
     assert_eq!(alert_count_for_rule(&pool, rid).await, 0);
@@ -165,12 +175,12 @@ async fn cooldown_suppresses_duplicate_alerts() {
 
     // First breach: should fire
     let r1 = vec![make_reading(tid, did, "temperature", 55.0)];
-    let ids1 = evaluate_batch(&pool, &nats, &r1).await.expect("batch 1");
+    let ids1 = evaluate_batch(&pool, &nats, &r1, &test_emitter(), &test_trigger()).await.expect("batch 1");
     assert_eq!(ids1.len(), 1, "first breach should fire");
 
     // Second breach within cooldown: should suppress
     let r2 = vec![make_reading(tid, did, "temperature", 60.0)];
-    let ids2 = evaluate_batch(&pool, &nats, &r2).await.expect("batch 2");
+    let ids2 = evaluate_batch(&pool, &nats, &r2, &test_emitter(), &test_trigger()).await.expect("batch 2");
     assert!(ids2.is_empty(), "second breach within cooldown should be suppressed");
 
     // Total: only 1 alert for this rule
@@ -194,11 +204,11 @@ async fn zero_cooldown_fires_every_time() {
     let rid = insert_rule(&pool, tid, Some(did), "temperature", "above_threshold", 50.0, 0).await;
 
     let r1 = vec![make_reading(tid, did, "temperature", 55.0)];
-    let ids1 = evaluate_batch(&pool, &nats, &r1).await.expect("batch 1");
+    let ids1 = evaluate_batch(&pool, &nats, &r1, &test_emitter(), &test_trigger()).await.expect("batch 1");
     assert_eq!(ids1.len(), 1);
 
     let r2 = vec![make_reading(tid, did, "temperature", 60.0)];
-    let ids2 = evaluate_batch(&pool, &nats, &r2).await.expect("batch 2");
+    let ids2 = evaluate_batch(&pool, &nats, &r2, &test_emitter(), &test_trigger()).await.expect("batch 2");
     assert_eq!(ids2.len(), 1, "zero cooldown should fire again");
 
     assert_eq!(alert_count_for_rule(&pool, rid).await, 2);
@@ -222,7 +232,7 @@ async fn global_rule_fires_for_any_device() {
     let _rid = insert_rule(&pool, tid, None, "temperature", "above_threshold", 50.0, 0).await;
 
     let readings = vec![make_reading(tid, did, "temperature", 55.0)];
-    let alert_ids = evaluate_batch(&pool, &nats, &readings).await.expect("evaluate_batch");
+    let alert_ids = evaluate_batch(&pool, &nats, &readings, &test_emitter(), &test_trigger()).await.expect("evaluate_batch");
 
     assert_eq!(alert_ids.len(), 1, "global rule should fire for any device");
 

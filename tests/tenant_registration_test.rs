@@ -6,7 +6,6 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Body;
@@ -18,15 +17,14 @@ use uuid::Uuid;
 
 use iot_sensor_aggregator::api;
 use iot_sensor_aggregator::shared::tenant::TenantResolver;
-use iot_sensor_aggregator::state::AppState;
 
 /// Build the app with registration enabled.
 fn build_app_with_registration(pool: PgPool, enabled: bool) -> axum::Router {
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, resolver));
+    let state = common::test_app_state(pool, resolver);
     state.set_start_time(Instant::now());
     state.set_self_registration_enabled(enabled);
-    api::router(state)
+    api::router(state, common::test_prom_handle())
 }
 
 /// Helper: cleanup tenant by id.
@@ -87,12 +85,12 @@ async fn register_tenant_returns_201_with_api_key() {
 async fn registered_tenant_api_key_works_for_auth() {
     let pool = common::dev_pool().await;
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool.clone(), resolver));
+    let state = common::test_app_state(pool.clone(), resolver);
     state.set_start_time(Instant::now());
     state.set_self_registration_enabled(true);
 
     // First, register a new tenant
-    let app = api::router(state.clone());
+    let app = api::router(state.clone(), common::test_prom_handle());
     let body = serde_json::json!({ "name": "Auth Check Tenant" });
     let req = Request::builder()
         .method("POST")
@@ -113,7 +111,7 @@ async fn registered_tenant_api_key_works_for_auth() {
     // Need to expire cache so resolver picks up the new tenant
     state.tenant_resolver.expire_all();
 
-    let app2 = api::router(state);
+    let app2 = api::router(state, common::test_prom_handle());
     let req2 = Request::builder()
         .uri("/api/tenants/me")
         .header("X-API-Key", &api_key)

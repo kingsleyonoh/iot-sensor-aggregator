@@ -3,6 +3,7 @@ pub mod alert_rules;
 pub mod alerts;
 pub mod devices;
 pub mod health;
+pub mod metrics;
 pub mod middleware;
 pub mod pagination;
 pub mod rate_limit;
@@ -14,6 +15,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::routing::{get, post, put};
+use metrics_exporter_prometheus::PrometheusHandle;
 
 use crate::state::AppState;
 
@@ -27,7 +29,12 @@ use crate::state::AppState;
 /// Auth is handled via the `AuthenticatedTenant` extractor on each
 /// protected handler — no global middleware layer needed.
 /// State is injected via `Router::with_state(Arc<AppState>)`.
-pub fn router(state: Arc<AppState>) -> Router {
+pub fn router(state: Arc<AppState>, prom_handle: PrometheusHandle) -> Router {
+    // Metrics route — separate state (PrometheusHandle, not AppState)
+    let metrics_route = Router::new()
+        .route("/metrics", get(metrics::metrics_handler))
+        .with_state(prom_handle);
+
     // Public routes — no authentication required
     let public_routes = Router::new()
         .route("/api/health", get(health::health_handler))
@@ -64,5 +71,8 @@ pub fn router(state: Arc<AppState>) -> Router {
                 .delete(alert_rules::delete_handler),
         );
 
-    public_routes.merge(protected_routes).with_state(state)
+    public_routes
+        .merge(protected_routes)
+        .with_state(state)
+        .merge(metrics_route)
 }

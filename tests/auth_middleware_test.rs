@@ -60,7 +60,7 @@ async fn cleanup_tenant(pool: &PgPool, id: Uuid) {
 
 /// Build the app router for testing.
 fn build_app(state: Arc<AppState>) -> axum::Router {
-    api::router(state)
+    api::router(state, common::test_prom_handle())
 }
 
 // ===================================================================
@@ -71,7 +71,7 @@ fn build_app(state: Arc<AppState>) -> axum::Router {
 async fn missing_api_key_header_returns_401() {
     let pool = common::dev_pool().await;
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, resolver));
+    let state = common::test_app_state(pool, resolver);
     state.set_start_time(Instant::now());
 
     let app = build_app(state);
@@ -98,7 +98,7 @@ async fn missing_api_key_header_returns_401() {
 async fn invalid_api_key_returns_401() {
     let pool = common::dev_pool().await;
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, resolver));
+    let state = common::test_app_state(pool, resolver);
     state.set_start_time(Instant::now());
 
     let app = build_app(state);
@@ -123,7 +123,7 @@ async fn valid_api_key_resolves_tenant_and_injects_into_extensions() {
     let (tenant_id, api_key) = insert_test_tenant(&pool, "Auth Test Tenant").await;
 
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool.clone(), resolver));
+    let state = common::test_app_state(pool.clone(), resolver);
     state.set_start_time(Instant::now());
 
     let app = build_app(state);
@@ -154,7 +154,7 @@ async fn valid_api_key_resolves_tenant_and_injects_into_extensions() {
 async fn public_health_route_does_not_require_auth() {
     let pool = common::dev_pool().await;
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, resolver));
+    let state = common::test_app_state(pool, resolver);
     state.set_start_time(Instant::now());
     state.set_nats_connected(true);
 

@@ -22,6 +22,8 @@ use crate::anomaly::detector::{
 };
 use crate::anomaly::rules::fetch_matching_rules;
 use crate::consumer::batch::ValidatedReading;
+use crate::shared::notifications::{NotificationEmitter, NotificationPayload};
+use crate::shared::workflows::{WorkflowTrigger, WorkflowPayload};
 
 /// A unique reading key for deduplication within a batch.
 #[derive(Hash, Eq, PartialEq)]
@@ -44,6 +46,8 @@ pub async fn evaluate_batch(
     pool: &PgPool,
     nats_client: &async_nats::Client,
     readings: &[ValidatedReading],
+    notification_emitter: &NotificationEmitter,
+    workflow_trigger: &WorkflowTrigger,
 ) -> Result<Vec<Uuid>, Box<dyn std::error::Error + Send + Sync>> {
     if readings.is_empty() {
         return Ok(Vec::new());
@@ -142,6 +146,54 @@ pub async fn evaluate_batch(
                         "Failed to publish alert event to NATS"
                     );
                 }
+
+                // Emit to Notification Hub (fire-and-forget)
+                let timestamp =
+                    time::OffsetDateTime::now_utc()
+                        .format(&time::format_description::well_known::Rfc3339)
+                        .unwrap_or_default();
+
+                let event_type = match rule.severity.as_str() {
+                    "critical" => "sensor.alert.critical",
+                    _ => "sensor.alert.warning",
+                };
+
+                notification_emitter.emit(
+                    event_type,
+                    NotificationPayload {
+                        device_name: reading.device_id.to_string(),
+                        device_id: reading.device_id.to_string(),
+                        metric: reading.metric.clone(),
+                        value: reading.value,
+                        threshold: rule.threshold_value,
+                        severity: rule.severity.clone(),
+                        rule_condition: rule.condition_type.clone(),
+                        timestamp: timestamp.clone(),
+                    },
+                );
+
+                // Trigger Workflow Engine for critical alerts
+                if rule.severity == "critical" {
+                    workflow_trigger.trigger(WorkflowPayload {
+                        alert_id: alert_id.to_string(),
+                        device_id: reading.device_id.to_string(),
+                        device_name: reading.device_id.to_string(),
+                        metric: reading.metric.clone(),
+                        value: reading.value,
+                        threshold: rule.threshold_value,
+                        severity: rule.severity.clone(),
+                        rule_condition: rule.condition_type.clone(),
+                        timestamp,
+                        iot_api_url: String::new(),
+                    });
+                }
+
+                // Increment alert metrics counter
+                metrics::counter!(
+                    "iot_alerts_fired_total",
+                    "severity" => rule.severity.clone()
+                )
+                .increment(1);
 
                 info!(
                     alert_id = %alert_id,

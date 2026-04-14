@@ -1,8 +1,13 @@
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use sqlx::PgPool;
 use testcontainers::runners::AsyncRunner;
 use testcontainers_modules::postgres::Postgres;
+
+use iot_sensor_aggregator::shared::notifications::NotificationEmitter;
+use iot_sensor_aggregator::shared::tenant::TenantResolver;
+use iot_sensor_aggregator::shared::workflows::WorkflowTrigger;
+use iot_sensor_aggregator::state::AppState;
 
 /// Shared database pool created from testcontainers.
 /// Uses `OnceLock` to ensure the container and pool are created only once
@@ -64,4 +69,20 @@ pub async fn dev_pool() -> PgPool {
     PgPool::connect(&url)
         .await
         .expect("Failed to connect to dev TimescaleDB")
+}
+
+/// Create a test-ready AppState with disabled ecosystem integrations.
+#[allow(dead_code)]
+pub fn test_app_state(pool: PgPool, resolver: TenantResolver) -> Arc<AppState> {
+    let emitter = NotificationEmitter::new(false, String::new(), String::new());
+    let trigger = WorkflowTrigger::new(false, String::new(), String::new(), None);
+    Arc::new(AppState::new(pool, resolver, emitter, trigger))
+}
+
+/// Create a test Prometheus handle for router tests.
+#[allow(dead_code)]
+pub fn test_prom_handle() -> metrics_exporter_prometheus::PrometheusHandle {
+    metrics_exporter_prometheus::PrometheusBuilder::new()
+        .build_recorder()
+        .handle()
 }

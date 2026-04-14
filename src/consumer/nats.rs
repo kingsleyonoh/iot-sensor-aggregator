@@ -19,7 +19,9 @@ use uuid::Uuid;
 use crate::anomaly::evaluator::evaluate_batch;
 use crate::consumer::batch::{BatchBuffer, ValidatedReading};
 use crate::consumer::devices::ensure_device_registered;
+use crate::shared::notifications::NotificationEmitter;
 use crate::shared::tenant::TenantResolver;
+use crate::shared::workflows::WorkflowTrigger;
 
 /// Raw sensor message received from NATS.
 ///
@@ -91,6 +93,8 @@ pub async fn run_consumer(
     tenant_resolver: Arc<TenantResolver>,
     batch_buffer: Arc<BatchBuffer>,
     pool: PgPool,
+    notification_emitter: NotificationEmitter,
+    workflow_trigger: WorkflowTrigger,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let client = async_nats::connect(nats_url).await?;
     let mut subscriber = client.subscribe(subject.to_string()).await?;
@@ -105,6 +109,8 @@ pub async fn run_consumer(
                     error = %e,
                     "Malformed NATS message, dropping"
                 );
+                metrics::counter!("iot_nats_messages_invalid_total")
+                    .increment(1);
                 continue;
             }
         };
@@ -153,10 +159,20 @@ pub async fn run_consumer(
             }
         };
 
+        // Increment NATS messages received counter
+        metrics::counter!("iot_nats_messages_received_total").increment(1);
+
         // Push into batch buffer; evaluate anomalies after flush
         match batch_buffer.push(reading).await {
             Ok(Some(flushed)) => {
-                run_anomaly_evaluation(&pool, &client, &flushed).await;
+                run_anomaly_evaluation(
+                    &pool,
+                    &client,
+                    &flushed,
+                    &notification_emitter,
+                    &workflow_trigger,
+                )
+                .await;
             }
             Ok(None) => {} // buffered, not flushed yet
             Err(e) => {
@@ -175,8 +191,18 @@ async fn run_anomaly_evaluation(
     pool: &PgPool,
     nats_client: &async_nats::Client,
     readings: &[ValidatedReading],
+    notification_emitter: &NotificationEmitter,
+    workflow_trigger: &WorkflowTrigger,
 ) {
-    match evaluate_batch(pool, nats_client, readings).await {
+    match evaluate_batch(
+        pool,
+        nats_client,
+        readings,
+        notification_emitter,
+        workflow_trigger,
+    )
+    .await
+    {
         Ok(alert_ids) => {
             if !alert_ids.is_empty() {
                 info!(

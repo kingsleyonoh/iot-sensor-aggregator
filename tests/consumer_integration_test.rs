@@ -14,7 +14,9 @@ use uuid::Uuid;
 
 use iot_sensor_aggregator::consumer::batch::BatchBuffer;
 use iot_sensor_aggregator::consumer::nats::run_consumer;
+use iot_sensor_aggregator::shared::notifications::NotificationEmitter;
 use iot_sensor_aggregator::shared::tenant::TenantResolver;
+use iot_sensor_aggregator::shared::workflows::WorkflowTrigger;
 
 /// Helper: insert a test tenant with a known plain-text key.
 /// Uses argon2 hash generated from "integration-test-key".
@@ -105,6 +107,9 @@ async fn consumer_ingests_message_and_writes_to_db() {
     let consumer_nats_url = nats_url.clone();
     let consumer_pool = pool.clone();
 
+    let consumer_emitter = NotificationEmitter::new(false, String::new(), String::new());
+    let consumer_trigger = WorkflowTrigger::new(false, String::new(), String::new(), None);
+
     let consumer_handle = tokio::spawn(async move {
         if let Err(e) = run_consumer(
             &consumer_nats_url,
@@ -112,6 +117,8 @@ async fn consumer_ingests_message_and_writes_to_db() {
             consumer_resolver,
             consumer_buffer,
             consumer_pool,
+            consumer_emitter,
+            consumer_trigger,
         )
         .await
         {
@@ -218,6 +225,9 @@ async fn consumer_drops_message_with_invalid_tenant_key() {
     let consumer_nats_url = nats_url.clone();
     let consumer_pool = pool.clone();
 
+    let consumer_emitter = NotificationEmitter::new(false, String::new(), String::new());
+    let consumer_trigger = WorkflowTrigger::new(false, String::new(), String::new(), None);
+
     let consumer_handle = tokio::spawn(async move {
         if let Err(e) = run_consumer(
             &consumer_nats_url,
@@ -225,6 +235,8 @@ async fn consumer_drops_message_with_invalid_tenant_key() {
             consumer_resolver,
             consumer_buffer,
             consumer_pool,
+            consumer_emitter,
+            consumer_trigger,
         )
         .await
         {

@@ -4,7 +4,9 @@ use std::time::Instant;
 
 use sqlx::PgPool;
 
+use crate::shared::notifications::NotificationEmitter;
 use crate::shared::tenant::TenantResolver;
+use crate::shared::workflows::WorkflowTrigger;
 
 /// Shared application state, created once at startup and injected
 /// into Axum handlers via `State<Arc<AppState>>`.
@@ -22,6 +24,12 @@ pub struct AppState {
     /// Resolves API keys to tenant identities with caching.
     pub tenant_resolver: TenantResolver,
 
+    /// Fire-and-forget HTTP client for the Notification Hub.
+    pub notification_emitter: NotificationEmitter,
+
+    /// Fire-and-forget HTTP client for the Workflow Engine.
+    pub workflow_trigger: WorkflowTrigger,
+
     /// Server start time for uptime calculation.
     start_time: Mutex<Option<Instant>>,
 
@@ -34,10 +42,17 @@ pub struct AppState {
 
 impl AppState {
     /// Create a new AppState from its component parts.
-    pub fn new(pool: PgPool, tenant_resolver: TenantResolver) -> Self {
+    pub fn new(
+        pool: PgPool,
+        tenant_resolver: TenantResolver,
+        notification_emitter: NotificationEmitter,
+        workflow_trigger: WorkflowTrigger,
+    ) -> Self {
         Self {
             pool,
             tenant_resolver,
+            notification_emitter,
+            workflow_trigger,
             start_time: Mutex::new(None),
             nats_connected: AtomicBool::new(false),
             self_registration_enabled: AtomicBool::new(false),

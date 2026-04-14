@@ -6,7 +6,9 @@ use tokio::net::TcpListener;
 use tokio::time::sleep;
 
 use iot_sensor_aggregator::api;
+use iot_sensor_aggregator::shared::notifications::NotificationEmitter;
 use iot_sensor_aggregator::shared::tenant::TenantResolver;
+use iot_sensor_aggregator::shared::workflows::WorkflowTrigger;
 use iot_sensor_aggregator::state::AppState;
 
 /// Server handle returned by `start_server`. Dropping this handle does
@@ -29,7 +31,9 @@ impl TestServer {
 
         let pool = iot_sensor_aggregator::db::pool::connect(&url, Some(5)).await;
         let tenant_resolver = TenantResolver::new(pool.clone());
-        let state = Arc::new(AppState::new(pool, tenant_resolver));
+        let emitter = NotificationEmitter::new(false, String::new(), String::new());
+        let trigger = WorkflowTrigger::new(false, String::new(), String::new(), None);
+        let state = Arc::new(AppState::new(pool, tenant_resolver, emitter, trigger));
         state.set_start_time(Instant::now());
         // Mark NATS as connected for E2E (no real NATS in this test)
         state.set_nats_connected(true);
@@ -43,7 +47,10 @@ impl TestServer {
 
         let base_url = format!("http://{addr}");
 
-        let app = api::router(state);
+        let prom_handle = metrics_exporter_prometheus::PrometheusBuilder::new()
+            .build_recorder()
+            .handle();
+        let app = api::router(state, prom_handle);
 
         let handle = tokio::spawn(async move {
             axum::serve(listener, app)

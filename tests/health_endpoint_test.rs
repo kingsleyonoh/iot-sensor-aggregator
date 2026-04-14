@@ -5,7 +5,6 @@
 
 mod common;
 
-use std::sync::Arc;
 use std::time::Instant;
 
 use axum::body::Body;
@@ -15,7 +14,6 @@ use tower::ServiceExt;
 
 use iot_sensor_aggregator::api;
 use iot_sensor_aggregator::shared::tenant::TenantResolver;
-use iot_sensor_aggregator::state::AppState;
 
 // ===================================================================
 // Healthy response returns 200 with correct JSON shape
@@ -25,11 +23,11 @@ use iot_sensor_aggregator::state::AppState;
 async fn health_returns_200_with_json_when_healthy() {
     let pool = common::dev_pool().await;
     let tenant_resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, tenant_resolver));
+    let state = common::test_app_state(pool, tenant_resolver);
     state.set_start_time(Instant::now());
     state.set_nats_connected(true);
 
-    let app = api::router(state);
+    let app = api::router(state, common::test_prom_handle());
 
     let req = Request::builder()
         .uri("/api/health")
@@ -61,14 +59,14 @@ async fn health_returns_503_when_db_down() {
     // Create a pool and close it to simulate DB failure
     let pool = iot_sensor_aggregator::db::pool::connect(&url, Some(1)).await;
     let tenant_resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool.clone(), tenant_resolver));
+    let state = common::test_app_state(pool.clone(), tenant_resolver);
     state.set_start_time(Instant::now());
     state.set_nats_connected(true);
 
     // Close the pool to simulate DB being down
     pool.close().await;
 
-    let app = api::router(state);
+    let app = api::router(state, common::test_prom_handle());
 
     let req = Request::builder()
         .uri("/api/health")
@@ -93,11 +91,11 @@ async fn health_returns_503_when_db_down() {
 async fn health_returns_503_when_nats_down() {
     let pool = common::dev_pool().await;
     let tenant_resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, tenant_resolver));
+    let state = common::test_app_state(pool, tenant_resolver);
     state.set_start_time(Instant::now());
     state.set_nats_connected(false);
 
-    let app = api::router(state);
+    let app = api::router(state, common::test_prom_handle());
 
     let req = Request::builder()
         .uri("/api/health")
@@ -122,12 +120,12 @@ async fn health_returns_503_when_nats_down() {
 async fn health_uptime_reflects_start_time() {
     let pool = common::dev_pool().await;
     let tenant_resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, tenant_resolver));
+    let state = common::test_app_state(pool, tenant_resolver);
     // Set start time 5 seconds ago
     state.set_start_time(Instant::now() - std::time::Duration::from_secs(5));
     state.set_nats_connected(true);
 
-    let app = api::router(state);
+    let app = api::router(state, common::test_prom_handle());
 
     let req = Request::builder()
         .uri("/api/health")

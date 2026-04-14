@@ -59,9 +59,9 @@ async fn cleanup_tenant(pool: &PgPool, id: Uuid) {
 /// Build the app router for testing.
 fn build_app(pool: PgPool) -> (Arc<AppState>, axum::Router) {
     let resolver = TenantResolver::new(pool.clone());
-    let state = Arc::new(AppState::new(pool, resolver));
+    let state = common::test_app_state(pool, resolver);
     state.set_start_time(Instant::now());
-    let app = api::router(state.clone());
+    let app = api::router(state.clone(), common::test_prom_handle());
     (state, app)
 }
 
