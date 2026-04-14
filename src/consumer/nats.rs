@@ -1,0 +1,144 @@
+//! NATS consumer — message deserialization and validation.
+//!
+//! Subscribes to `sensors.>` NATS subject, deserializes JSON sensor
+//! messages, resolves tenant via TenantResolver, validates readings,
+//! and pushes into BatchBuffer.
+
+use std::sync::Arc;
+
+use futures::StreamExt;
+use serde::Deserialize;
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
+use tracing::{info, warn};
+use uuid::Uuid;
+
+use crate::consumer::batch::{BatchBuffer, ValidatedReading};
+use crate::shared::tenant::TenantResolver;
+
+/// Raw sensor message received from NATS.
+///
+/// Deserialized from JSON published to `sensors.>` subjects.
+/// The `timestamp` field is optional — if missing, the server
+/// receive time (UTC) is used.
+#[derive(Debug, Deserialize)]
+pub struct SensorMessage {
+    pub device_id: Uuid,
+    pub metric: String,
+    pub value: f64,
+    pub unit: String,
+    pub timestamp: Option<String>,
+    pub tenant_api_key: String,
+}
+
+/// Validate that a sensor reading has finite value and non-empty
+/// metric/unit fields.
+///
+/// Returns `Ok(())` if valid, `Err(reason)` if invalid.
+pub fn validate_reading(value: f64, metric: &str, unit: &str) -> Result<(), String> {
+    if !value.is_finite() {
+        return Err(format!("value must be finite, got {value}"));
+    }
+    if metric.trim().is_empty() {
+        return Err("metric must not be empty".to_string());
+    }
+    if unit.trim().is_empty() {
+        return Err("unit must not be empty".to_string());
+    }
+    Ok(())
+}
+
+/// Parse a SensorMessage into a ValidatedReading.
+///
+/// Uses the provided timestamp if present and parseable as RFC 3339,
+/// otherwise falls back to the server receive time (UTC).
+pub fn parse_sensor_message(
+    msg: &SensorMessage,
+    tenant_id: Uuid,
+) -> Result<ValidatedReading, String> {
+    let time = match &msg.timestamp {
+        Some(ts) => OffsetDateTime::parse(ts, &Rfc3339)
+            .map_err(|e| format!("invalid timestamp '{ts}': {e}"))?,
+        None => OffsetDateTime::now_utc(),
+    };
+
+    Ok(ValidatedReading {
+        time,
+        tenant_id,
+        device_id: msg.device_id,
+        metric: msg.metric.clone(),
+        value: msg.value,
+        unit: msg.unit.clone(),
+        quality: "good".to_string(),
+    })
+}
+
+/// Run the NATS consumer loop.
+///
+/// Subscribes to the given subject pattern, deserializes messages,
+/// resolves tenants, validates readings, and pushes into the batch
+/// buffer. Invalid messages are logged at `warn` and dropped.
+pub async fn run_consumer(
+    nats_url: &str,
+    subject: &str,
+    tenant_resolver: Arc<TenantResolver>,
+    batch_buffer: Arc<BatchBuffer>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let client = async_nats::connect(nats_url).await?;
+    let mut subscriber = client.subscribe(subject.to_string()).await?;
+
+    info!(subject, "NATS consumer subscribed");
+
+    while let Some(msg) = subscriber.next().await {
+        let sensor_msg: SensorMessage = match serde_json::from_slice(&msg.payload) {
+            Ok(m) => m,
+            Err(e) => {
+                warn!(
+                    error = %e,
+                    "Malformed NATS message, dropping"
+                );
+                continue;
+            }
+        };
+
+        // Validate reading fields
+        if let Err(reason) =
+            validate_reading(sensor_msg.value, &sensor_msg.metric, &sensor_msg.unit)
+        {
+            warn!(
+                device_id = %sensor_msg.device_id,
+                reason,
+                "Invalid reading, dropping"
+            );
+            continue;
+        }
+
+        // Resolve tenant
+        let tenant = match tenant_resolver.resolve(&sensor_msg.tenant_api_key).await {
+            Some(t) => t,
+            None => {
+                warn!(
+                    device_id = %sensor_msg.device_id,
+                    "Invalid tenant API key, dropping message"
+                );
+                continue;
+            }
+        };
+
+        // Parse message into validated reading
+        let reading = match parse_sensor_message(&sensor_msg, tenant.id) {
+            Ok(r) => r,
+            Err(reason) => {
+                warn!(reason, "Failed to parse sensor message");
+                continue;
+            }
+        };
+
+        // Push into batch buffer
+        if let Err(e) = batch_buffer.push(reading).await {
+            warn!(error = %e, "Failed to push reading to batch buffer");
+        }
+    }
+
+    Ok(())
+}
