@@ -1,3 +1,4 @@
+pub mod health;
 pub mod validation;
 
 use std::sync::Arc;
@@ -6,14 +7,6 @@ use axum::Router;
 use axum::routing::get;
 
 use crate::state::AppState;
-
-/// Health check handler — public, no auth required.
-///
-/// Phase 1 will expand this to return JSON with NATS/DB/uptime status
-/// and 503 on degraded. For now returns a simple "OK".
-async fn health() -> &'static str {
-    "OK"
-}
 
 /// Build the application router with all routes and middleware.
 ///
@@ -24,8 +17,9 @@ async fn health() -> &'static str {
 /// Protected routes get the auth middleware applied via `.layer()`.
 /// State is injected via `Router::with_state(Arc<AppState>)`.
 pub fn router(state: Arc<AppState>) -> Router {
-    // Public routes — no authentication required
-    let public_routes = Router::new().route("/api/health", get(health));
+    // Public routes -- no authentication required
+    let public_routes = Router::new()
+        .route("/api/health", get(health::health_handler));
 
     // Protected routes will be added here in Phase 2:
     // let protected_routes = Router::new()

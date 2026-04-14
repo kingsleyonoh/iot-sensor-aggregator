@@ -1,14 +1,22 @@
-//! BatchBuffer — accumulates validated readings and flushes as
+//! BatchBuffer -- accumulates validated readings and flushes as
 //! a single batch INSERT when size or time threshold is reached.
+//!
+//! On INSERT failure, retries once after 100ms. On second failure,
+//! logs at `error` level and returns the error (batch is dropped).
 //!
 //! Thread-safe via `tokio::sync::Mutex`. The background timer is
 //! managed separately by the caller (main.rs spawns a task).
 
+use std::time::Duration;
+
 use sqlx::PgPool;
 use time::OffsetDateTime;
 use tokio::sync::Mutex;
-use tracing::{info, warn};
+use tracing::{error, info, warn};
 use uuid::Uuid;
+
+/// Retry delay between first and second INSERT attempt.
+const RETRY_DELAY: Duration = Duration::from_millis(100);
 
 /// A validated reading ready for database insertion.
 #[derive(Debug, Clone)]
@@ -59,9 +67,10 @@ impl BatchBuffer {
         buf.push(reading);
 
         if buf.len() >= self.batch_size {
-            let readings = std::mem::replace(&mut *buf, Vec::with_capacity(self.batch_size));
+            let readings =
+                std::mem::replace(&mut *buf, Vec::with_capacity(self.batch_size));
             drop(buf); // release lock before DB I/O
-            let flushed = self.flush_to_db(readings).await?;
+            let flushed = self.flush_to_db_with_retry(readings).await?;
             return Ok(Some(flushed));
         }
 
@@ -76,21 +85,61 @@ impl BatchBuffer {
             return Ok(Vec::new());
         }
 
-        let readings = std::mem::replace(&mut *buf, Vec::with_capacity(self.batch_size));
+        let readings =
+            std::mem::replace(&mut *buf, Vec::with_capacity(self.batch_size));
         drop(buf); // release lock before DB I/O
-        self.flush_to_db(readings).await
+        self.flush_to_db_with_retry(readings).await
     }
 
-    /// Write a batch of readings to TimescaleDB using unnest arrays.
-    async fn flush_to_db(
+    /// Flush with retry: try once, on failure wait 100ms and retry.
+    /// On second failure, log at error and return Err (batch dropped).
+    async fn flush_to_db_with_retry(
         &self,
         readings: Vec<ValidatedReading>,
     ) -> Result<Vec<ValidatedReading>, sqlx::Error> {
-        if readings.is_empty() {
-            return Ok(readings);
-        }
+        match self.execute_insert(&readings).await {
+            Ok(()) => {
+                info!(count = readings.len(), "Flushed readings to DB");
+                Ok(readings)
+            }
+            Err(first_err) => {
+                warn!(
+                    count = readings.len(),
+                    error = %first_err,
+                    "First flush attempt failed, retrying in 100ms"
+                );
 
-        let count = readings.len();
+                tokio::time::sleep(RETRY_DELAY).await;
+
+                match self.execute_insert(&readings).await {
+                    Ok(()) => {
+                        info!(
+                            count = readings.len(),
+                            "Flushed readings to DB on retry"
+                        );
+                        Ok(readings)
+                    }
+                    Err(second_err) => {
+                        error!(
+                            count = readings.len(),
+                            error = %second_err,
+                            "Second flush attempt failed, dropping batch"
+                        );
+                        Err(second_err)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Execute the batch INSERT using UNNEST arrays.
+    async fn execute_insert(
+        &self,
+        readings: &[ValidatedReading],
+    ) -> Result<(), sqlx::Error> {
+        if readings.is_empty() {
+            return Ok(());
+        }
 
         let times: Vec<OffsetDateTime> = readings.iter().map(|r| r.time).collect();
         let tenant_ids: Vec<Uuid> = readings.iter().map(|r| r.tenant_id).collect();
@@ -98,9 +147,10 @@ impl BatchBuffer {
         let metrics: Vec<&str> = readings.iter().map(|r| r.metric.as_str()).collect();
         let values: Vec<f64> = readings.iter().map(|r| r.value).collect();
         let units: Vec<&str> = readings.iter().map(|r| r.unit.as_str()).collect();
-        let qualities: Vec<&str> = readings.iter().map(|r| r.quality.as_str()).collect();
+        let qualities: Vec<&str> =
+            readings.iter().map(|r| r.quality.as_str()).collect();
 
-        let result = sqlx::query(
+        sqlx::query(
             "INSERT INTO readings \
                  (time, tenant_id, device_id, metric, value, unit, quality) \
              SELECT * FROM UNNEST(\
@@ -120,21 +170,8 @@ impl BatchBuffer {
         .bind(&units)
         .bind(&qualities)
         .execute(&self.pool)
-        .await;
+        .await?;
 
-        match result {
-            Ok(_) => {
-                info!(count, "Flushed readings to DB");
-                Ok(readings)
-            }
-            Err(e) => {
-                warn!(
-                    count,
-                    error = %e,
-                    "Failed to flush readings to DB"
-                );
-                Err(e)
-            }
-        }
+        Ok(())
     }
 }

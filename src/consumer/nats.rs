@@ -1,25 +1,27 @@
-//! NATS consumer — message deserialization and validation.
+//! NATS consumer -- message deserialization and validation.
 //!
 //! Subscribes to `sensors.>` NATS subject, deserializes JSON sensor
 //! messages, resolves tenant via TenantResolver, validates readings,
-//! and pushes into BatchBuffer.
+//! auto-registers unknown devices, and pushes into BatchBuffer.
 
 use std::sync::Arc;
 
 use futures::StreamExt;
 use serde::Deserialize;
+use sqlx::PgPool;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::consumer::batch::{BatchBuffer, ValidatedReading};
+use crate::consumer::devices::ensure_device_registered;
 use crate::shared::tenant::TenantResolver;
 
 /// Raw sensor message received from NATS.
 ///
 /// Deserialized from JSON published to `sensors.>` subjects.
-/// The `timestamp` field is optional — if missing, the server
+/// The `timestamp` field is optional -- if missing, the server
 /// receive time (UTC) is used.
 #[derive(Debug, Deserialize)]
 pub struct SensorMessage {
@@ -76,13 +78,15 @@ pub fn parse_sensor_message(
 /// Run the NATS consumer loop.
 ///
 /// Subscribes to the given subject pattern, deserializes messages,
-/// resolves tenants, validates readings, and pushes into the batch
-/// buffer. Invalid messages are logged at `warn` and dropped.
+/// resolves tenants, validates readings, auto-registers unknown
+/// devices, and pushes into the batch buffer. Invalid messages are
+/// logged at `warn` and dropped.
 pub async fn run_consumer(
     nats_url: &str,
     subject: &str,
     tenant_resolver: Arc<TenantResolver>,
     batch_buffer: Arc<BatchBuffer>,
+    pool: PgPool,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let client = async_nats::connect(nats_url).await?;
     let mut subscriber = client.subscribe(subject.to_string()).await?;
@@ -124,6 +128,17 @@ pub async fn run_consumer(
                 continue;
             }
         };
+
+        // Auto-register device if unknown
+        if let Err(e) =
+            ensure_device_registered(&pool, sensor_msg.device_id, tenant.id).await
+        {
+            warn!(
+                device_id = %sensor_msg.device_id,
+                error = %e,
+                "Failed to auto-register device, continuing"
+            );
+        }
 
         // Parse message into validated reading
         let reading = match parse_sensor_message(&sensor_msg, tenant.id) {

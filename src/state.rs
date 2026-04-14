@@ -1,3 +1,7 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use std::time::Instant;
+
 use sqlx::PgPool;
 
 use crate::shared::tenant::TenantResolver;
@@ -12,11 +16,17 @@ use crate::shared::tenant::TenantResolver;
 /// New shared utilities (NotificationEmitter, WorkflowTrigger, etc.)
 /// will be added here as they are implemented.
 pub struct AppState {
-    /// Database connection pool (sqlx PgPool — internally Arc'd).
+    /// Database connection pool (sqlx PgPool -- internally Arc'd).
     pub pool: PgPool,
 
     /// Resolves API keys to tenant identities with caching.
     pub tenant_resolver: TenantResolver,
+
+    /// Server start time for uptime calculation.
+    start_time: Mutex<Option<Instant>>,
+
+    /// Whether the NATS connection is alive.
+    nats_connected: AtomicBool,
 }
 
 impl AppState {
@@ -25,6 +35,30 @@ impl AppState {
         Self {
             pool,
             tenant_resolver,
+            start_time: Mutex::new(None),
+            nats_connected: AtomicBool::new(false),
         }
+    }
+
+    /// Set the server start time (called once at startup).
+    pub fn set_start_time(&self, instant: Instant) {
+        let mut guard = self.start_time.lock().expect("start_time lock poisoned");
+        *guard = Some(instant);
+    }
+
+    /// Get uptime in seconds since start_time was set.
+    pub fn uptime_seconds(&self) -> u64 {
+        let guard = self.start_time.lock().expect("start_time lock poisoned");
+        guard.map_or(0, |t| t.elapsed().as_secs())
+    }
+
+    /// Set the NATS connection status.
+    pub fn set_nats_connected(&self, connected: bool) {
+        self.nats_connected.store(connected, Ordering::Relaxed);
+    }
+
+    /// Check if NATS is connected.
+    pub fn is_nats_connected(&self) -> bool {
+        self.nats_connected.load(Ordering::Relaxed)
     }
 }
