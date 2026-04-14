@@ -27,6 +27,9 @@ pub struct AppState {
 
     /// Whether the NATS connection is alive.
     nats_connected: AtomicBool,
+
+    /// Whether public tenant self-registration is enabled.
+    self_registration_enabled: AtomicBool,
 }
 
 impl AppState {
@@ -37,6 +40,7 @@ impl AppState {
             tenant_resolver,
             start_time: Mutex::new(None),
             nats_connected: AtomicBool::new(false),
+            self_registration_enabled: AtomicBool::new(false),
         }
     }
 
@@ -60,5 +64,15 @@ impl AppState {
     /// Check if NATS is connected.
     pub fn is_nats_connected(&self) -> bool {
         self.nats_connected.load(Ordering::Relaxed)
+    }
+
+    /// Set whether self-registration is enabled.
+    pub fn set_self_registration_enabled(&self, enabled: bool) {
+        self.self_registration_enabled.store(enabled, Ordering::Relaxed);
+    }
+
+    /// Check if self-registration is enabled.
+    pub fn is_self_registration_enabled(&self) -> bool {
+        self.self_registration_enabled.load(Ordering::Relaxed)
     }
 }

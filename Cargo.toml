@@ -54,6 +54,9 @@ uuid = { version = "1", features = ["v4", "serde"] }
 # Time
 time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 futures = "0.3.32"
+base64 = "0.22.1"
+rand = "0.10.1"
+tower = { version = "0.5", features = ["util"] }
 
 [dev-dependencies]
 testcontainers = "0.23"

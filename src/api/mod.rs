@@ -1,35 +1,36 @@
 pub mod health;
+pub mod middleware;
+pub mod pagination;
+pub mod rate_limit;
+pub mod tenants;
 pub mod validation;
 
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::get;
+use axum::routing::{get, post};
 
 use crate::state::AppState;
 
 /// Build the application router with all routes and middleware.
 ///
 /// Route structure:
-/// - Public: `/api/health`, `/metrics`
-/// - Protected (API key auth): all other `/api/*` routes
+/// - Public: `/api/health`, `POST /api/tenants/register`
+/// - Protected (API key auth): `GET /api/tenants/me`, and all
+///   other `/api/*` routes added in future phases.
 ///
-/// Protected routes get the auth middleware applied via `.layer()`.
+/// Auth is handled via the `AuthenticatedTenant` extractor on each
+/// protected handler — no global middleware layer needed.
 /// State is injected via `Router::with_state(Arc<AppState>)`.
 pub fn router(state: Arc<AppState>) -> Router {
-    // Public routes -- no authentication required
+    // Public routes — no authentication required
     let public_routes = Router::new()
-        .route("/api/health", get(health::health_handler));
+        .route("/api/health", get(health::health_handler))
+        .route("/api/tenants/register", post(tenants::register_handler));
 
-    // Protected routes will be added here in Phase 2:
-    // let protected_routes = Router::new()
-    //     .route("/api/devices", get(list_devices).post(create_device))
-    //     .route("/api/readings", get(list_readings))
-    //     .route("/api/aggregates", get(list_aggregates))
-    //     .route("/api/alerts", get(list_alerts))
-    //     .route("/api/alert-rules", get(list_rules).post(create_rule))
-    //     .route("/api/tenants/me", get(tenant_me))
-    //     .layer(auth_middleware);
+    // Protected routes — AuthenticatedTenant extractor enforces auth
+    let protected_routes = Router::new()
+        .route("/api/tenants/me", get(tenants::me_handler));
 
-    public_routes.with_state(state)
+    public_routes.merge(protected_routes).with_state(state)
 }

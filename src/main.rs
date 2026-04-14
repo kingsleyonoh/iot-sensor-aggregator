@@ -34,6 +34,7 @@ async fn main() {
     // Build shared application state
     let app_state = Arc::new(AppState::new(db_pool.clone(), tenant_resolver));
     app_state.set_start_time(Instant::now());
+    app_state.set_self_registration_enabled(config.self_registration_enabled);
 
     // Create batch buffer for the NATS consumer
     let batch_buffer = Arc::new(BatchBuffer::new(
