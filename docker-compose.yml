@@ -2,8 +2,8 @@ services:
   nats:
     image: nats:2-alpine
     ports:
-      - "4222:4222"
-      - "8222:8222"  # monitoring
+      - "${NATS_HOST_PORT:-4223}:4222"
+      - "${NATS_MONITOR_PORT:-8223}:8222"  # monitoring
     restart: unless-stopped
 
   timescaledb:
@@ -12,7 +12,7 @@ services:
       - POSTGRES_DB=iot
       - POSTGRES_PASSWORD=devpass
     ports:
-      - "5432:5432"
+      - "${TIMESCALEDB_HOST_PORT:-5442}:5432"
     volumes:
       - timescale_dev_data:/var/lib/postgresql/data
     restart: unless-stopped
