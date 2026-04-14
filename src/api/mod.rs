@@ -54,10 +54,14 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/alerts/{id}/resolve",
             put(alerts::resolve_handler),
         )
-        .route("/api/alert-rules", post(alert_rules::create_handler))
+        .route(
+            "/api/alert-rules",
+            get(alert_rules::list_handler).post(alert_rules::create_handler),
+        )
         .route(
             "/api/alert-rules/{id}",
-            put(alert_rules::update_handler),
+            put(alert_rules::update_handler)
+                .delete(alert_rules::delete_handler),
         );
 
     public_routes.merge(protected_routes).with_state(state)

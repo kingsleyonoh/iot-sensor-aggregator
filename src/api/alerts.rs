@@ -25,7 +25,7 @@ use crate::state::AppState;
 pub struct AlertRow {
     pub id: Uuid,
     pub tenant_id: Uuid,
-    pub rule_id: Uuid,
+    pub rule_id: Option<Uuid>,
     pub device_id: Uuid,
     pub metric: String,
     pub value: f64,
@@ -45,7 +45,7 @@ impl AlertRow {
         serde_json::json!({
             "id": self.id.to_string(),
             "tenant_id": self.tenant_id.to_string(),
-            "rule_id": self.rule_id.to_string(),
+            "rule_id": self.rule_id.map(|r| r.to_string()),
             "device_id": self.device_id.to_string(),
             "metric": self.metric,
             "value": self.value,
