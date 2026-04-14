@@ -35,11 +35,13 @@ pub struct RegisterResponse {
     pub api_key: String,
 }
 
-/// Response body for GET /api/tenants/me.
+/// Response body for GET /api/tenants/me (PRD Section 5.6).
 #[derive(Debug, Serialize)]
 pub struct TenantMeResponse {
     pub id: String,
     pub name: String,
+    pub is_active: bool,
+    pub created_at: String,
 }
 
 /// POST /api/tenants/register — public endpoint, creates a new tenant.
@@ -92,14 +94,48 @@ pub async fn register_handler(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
+/// Row type for the /me query.
+#[derive(Debug, sqlx::FromRow)]
+struct TenantMeRow {
+    is_active: Option<bool>,
+    #[sqlx(rename = "created_at")]
+    created_at: Option<time::OffsetDateTime>,
+}
+
 /// GET /api/tenants/me — returns the authenticated tenant's info.
+///
+/// Queries the database for `is_active` and `created_at` fields that
+/// are not available on the cached `Tenant` struct.
 pub async fn me_handler(
+    State(state): State<Arc<AppState>>,
     AuthenticatedTenant(tenant): AuthenticatedTenant,
-) -> impl IntoResponse {
-    Json(TenantMeResponse {
+) -> Result<impl IntoResponse, AppError> {
+    let row = sqlx::query_as::<_, TenantMeRow>(
+        "SELECT is_active, created_at FROM tenants WHERE id = $1",
+    )
+    .bind(tenant.id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "Failed to query tenant profile");
+        AppError::InternalError("Failed to load tenant profile".to_string())
+    })?
+    .ok_or(AppError::TenantNotFound)?;
+
+    let created_at = row
+        .created_at
+        .map(|t| {
+            t.format(&time::format_description::well_known::Rfc3339)
+                .unwrap_or_default()
+        })
+        .unwrap_or_default();
+
+    Ok(Json(TenantMeResponse {
         id: tenant.id.to_string(),
         name: tenant.name,
-    })
+        is_active: row.is_active.unwrap_or(true),
+        created_at,
+    }))
 }
 
 /// Generate a random API key with `iot_sk_` prefix.

@@ -1,3 +1,4 @@
+pub mod devices;
 pub mod health;
 pub mod middleware;
 pub mod pagination;
@@ -30,7 +31,9 @@ pub fn router(state: Arc<AppState>) -> Router {
 
     // Protected routes — AuthenticatedTenant extractor enforces auth
     let protected_routes = Router::new()
-        .route("/api/tenants/me", get(tenants::me_handler));
+        .route("/api/tenants/me", get(tenants::me_handler))
+        .route("/api/devices", get(devices::list_handler).post(devices::create_handler))
+        .route("/api/devices/{id}", get(devices::get_handler).put(devices::update_handler));
 
     public_routes.merge(protected_routes).with_state(state)
 }
