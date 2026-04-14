@@ -3,6 +3,8 @@
 //! Subscribes to `sensors.>` NATS subject, deserializes JSON sensor
 //! messages, resolves tenant via TenantResolver, validates readings,
 //! auto-registers unknown devices, and pushes into BatchBuffer.
+//! After each successful flush, passes the batch to the anomaly
+//! detector for rule evaluation.
 
 use std::sync::Arc;
 
@@ -14,6 +16,7 @@ use time::format_description::well_known::Rfc3339;
 use tracing::{info, warn};
 use uuid::Uuid;
 
+use crate::anomaly::evaluator::evaluate_batch;
 use crate::consumer::batch::{BatchBuffer, ValidatedReading};
 use crate::consumer::devices::ensure_device_registered;
 use crate::shared::tenant::TenantResolver;
@@ -79,8 +82,9 @@ pub fn parse_sensor_message(
 ///
 /// Subscribes to the given subject pattern, deserializes messages,
 /// resolves tenants, validates readings, auto-registers unknown
-/// devices, and pushes into the batch buffer. Invalid messages are
-/// logged at `warn` and dropped.
+/// devices, and pushes into the batch buffer. After each successful
+/// flush, passes the batch to the anomaly detector. Invalid messages
+/// are logged at `warn` and dropped.
 pub async fn run_consumer(
     nats_url: &str,
     subject: &str,
@@ -149,11 +153,43 @@ pub async fn run_consumer(
             }
         };
 
-        // Push into batch buffer
-        if let Err(e) = batch_buffer.push(reading).await {
-            warn!(error = %e, "Failed to push reading to batch buffer");
+        // Push into batch buffer; evaluate anomalies after flush
+        match batch_buffer.push(reading).await {
+            Ok(Some(flushed)) => {
+                run_anomaly_evaluation(&pool, &client, &flushed).await;
+            }
+            Ok(None) => {} // buffered, not flushed yet
+            Err(e) => {
+                warn!(error = %e, "Failed to push reading to batch buffer");
+            }
         }
     }
 
     Ok(())
+}
+
+/// Run anomaly evaluation on a flushed batch. Errors are logged
+/// but do not propagate — anomaly detection failures must not
+/// block the ingestion pipeline.
+async fn run_anomaly_evaluation(
+    pool: &PgPool,
+    nats_client: &async_nats::Client,
+    readings: &[ValidatedReading],
+) {
+    match evaluate_batch(pool, nats_client, readings).await {
+        Ok(alert_ids) => {
+            if !alert_ids.is_empty() {
+                info!(
+                    count = alert_ids.len(),
+                    "Anomaly evaluation created alerts"
+                );
+            }
+        }
+        Err(e) => {
+            warn!(
+                error = %e,
+                "Anomaly evaluation failed, continuing"
+            );
+        }
+    }
 }

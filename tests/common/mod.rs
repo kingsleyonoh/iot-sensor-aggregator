@@ -55,6 +55,7 @@ pub async fn test_pool() -> &'static PgPool {
 /// Lightweight helper that connects to the local dev TimescaleDB
 /// instance using the `DATABASE_URL` environment variable.
 /// Useful for smoke tests that don't need testcontainers.
+#[allow(dead_code)]
 pub async fn dev_pool() -> PgPool {
     dotenvy::dotenv().ok();
 
