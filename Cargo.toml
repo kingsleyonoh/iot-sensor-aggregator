@@ -58,6 +58,12 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing"] }
 testcontainers = "0.23"
 testcontainers-modules = { version = "0.11", features = ["postgres", "nats"] }
 tokio = { version = "1", features = ["full", "test-util"] }
+http-body-util = "0.1"
+tower = { version = "0.5", features = ["util"] }
+
+[lib]
+name = "iot_sensor_aggregator"
+path = "src/lib.rs"
 
 [[bin]]
 name = "iot-sensor-aggregator"

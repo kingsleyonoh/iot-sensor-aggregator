@@ -1,13 +1,14 @@
 use std::net::SocketAddr;
+use std::sync::Arc;
 
-use axum::{Router, routing::get};
 use tracing::info;
 
-mod logging;
+use iot_sensor_aggregator::api;
+use iot_sensor_aggregator::db::pool;
+use iot_sensor_aggregator::shared::tenant::TenantResolver;
+use iot_sensor_aggregator::state::AppState;
 
-async fn health() -> &'static str {
-    "OK"
-}
+mod logging;
 
 #[tokio::main]
 async fn main() {
@@ -20,7 +21,20 @@ async fn main() {
         .parse()
         .expect("PORT must be a valid u16");
 
-    let app = Router::new().route("/api/health", get(health));
+    let database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL must be set");
+
+    // Initialize database pool
+    let db_pool = pool::connect(&database_url, None).await;
+
+    // Initialize shared utilities
+    let tenant_resolver = TenantResolver::new(db_pool.clone());
+
+    // Build shared application state
+    let app_state = Arc::new(AppState::new(db_pool, tenant_resolver));
+
+    // Build the router with all routes and middleware
+    let app = api::router(app_state);
 
     let addr: SocketAddr = format!("{host}:{port}")
         .parse()

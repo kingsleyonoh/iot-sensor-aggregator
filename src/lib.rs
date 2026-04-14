@@ -1,0 +1,10 @@
+//! IoT Sensor Data Aggregator — shared library.
+//!
+//! This module re-exports all shared code that is used by both the
+//! binary (`main.rs`) and integration tests. The module hierarchy
+//! mirrors the project structure documented in `CODEBASE_CONTEXT.md`.
+
+pub mod api;
+pub mod db;
+pub mod shared;
+pub mod state;
