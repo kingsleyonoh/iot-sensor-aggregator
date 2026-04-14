@@ -5,6 +5,7 @@
 //! mirrors the project structure documented in `CODEBASE_CONTEXT.md`.
 
 pub mod api;
+pub mod config;
 pub mod db;
 pub mod shared;
 pub mod state;
