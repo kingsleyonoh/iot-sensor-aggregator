@@ -1,0 +1,560 @@
+openapi: 3.1.0
+info:
+  title: IoT Sensor Data Aggregator
+  description: High-performance sensor data ingestion, anomaly detection, and alerting service
+  version: 0.1.0
+  contact:
+    name: Kingsley Onoh
+    url: https://github.com/kingsleyonoh/iot-sensor-aggregator
+
+servers:
+  - url: http://localhost:3000
+    description: Local development
+  - url: https://iot-sensor-aggregator.example.com
+    description: Production
+
+security:
+  - apiKeyAuth: []
+
+components:
+  securitySchemes:
+    apiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    # TODO: define schema
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+
+paths:
+  /api/tenants/register:
+    post:
+      summary: Register a new tenant
+      tags: [Tenants]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              # TODO: define schema
+              type: object
+      responses:
+        "201":
+          description: Tenant registered successfully
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/tenants/me:
+    get:
+      summary: Get current tenant profile
+      tags: [Tenants]
+      responses:
+        "200":
+          description: Tenant profile
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/devices:
+    get:
+      summary: List tenant devices
+      tags: [Devices]
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: List of devices
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    post:
+      summary: Create a new device
+      tags: [Devices]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              # TODO: define schema
+              type: object
+      responses:
+        "201":
+          description: Device created
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/devices/{id}:
+    get:
+      summary: Get device detail with latest readings
+      tags: [Devices]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Device detail
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    put:
+      summary: Update device
+      tags: [Devices]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              # TODO: define schema
+              type: object
+      responses:
+        "200":
+          description: Device updated
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Disable device (soft delete)
+      tags: [Devices]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Device disabled
+        "404":
+          description: Device not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/readings:
+    get:
+      summary: Query sensor readings with auto-resolution
+      tags: [Readings]
+      parameters:
+        - name: device_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: metric
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: resolution
+          in: query
+          description: "Auto-selected if omitted: raw (<6h), 1m (6h-7d), 1h (>7d)"
+          schema:
+            type: string
+            enum: [raw, 1m, 1h]
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 100
+      responses:
+        "200":
+          description: Sensor readings
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/aggregates:
+    get:
+      summary: Query aggregated sensor data
+      tags: [Readings]
+      parameters:
+        - name: device_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: metric
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: bucket
+          in: query
+          schema:
+            type: string
+            enum: [1m, 1h]
+      responses:
+        "200":
+          description: Aggregated data
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/alerts:
+    get:
+      summary: List alert history
+      tags: [Alerts]
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, acknowledged, resolved]
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [info, warning, critical]
+        - name: device_id
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Alert list
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/alerts/{id}/acknowledge:
+    put:
+      summary: Acknowledge an alert
+      tags: [Alerts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Alert acknowledged
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "404":
+          description: Alert not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/alerts/{id}/resolve:
+    put:
+      summary: Resolve an alert
+      tags: [Alerts]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Alert resolved
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "404":
+          description: Alert not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/alert-rules:
+    get:
+      summary: List alert rules
+      tags: [Alert Rules]
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 50
+      responses:
+        "200":
+          description: Alert rules list
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    post:
+      summary: Create an alert rule
+      tags: [Alert Rules]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              # TODO: define schema
+              type: object
+      responses:
+        "201":
+          description: Alert rule created
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "400":
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/alert-rules/{id}:
+    put:
+      summary: Update an alert rule
+      tags: [Alert Rules]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              # TODO: define schema
+              type: object
+      responses:
+        "200":
+          description: Alert rule updated
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "404":
+          description: Alert rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+    delete:
+      summary: Delete an alert rule
+      tags: [Alert Rules]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Alert rule deleted
+        "404":
+          description: Alert rule not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/health:
+    get:
+      summary: Health check
+      tags: [System]
+      security: []
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+        "503":
+          description: Service unhealthy
+          content:
+            application/json:
+              schema:
+                # TODO: define schema
+                type: object
+
+  /metrics:
+    get:
+      summary: Prometheus metrics
+      tags: [System]
+      security: []
+      responses:
+        "200":
+          description: Prometheus text format metrics
+          content:
+            text/plain:
+              schema:
+                type: string

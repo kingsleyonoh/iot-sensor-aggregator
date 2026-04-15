@@ -24,76 +24,24 @@ This applies to ALL approval gates: batch selection, implementation plans, RED/G
 
 ## Domain-Specific Rules
 
-If your task touches any of the domains below, **also read the corresponding rules file before starting**. These files contain deeper conventions than fit here.
-
-| When working on... | Also read |
-|--------------------|-----------|
-| Authentication / sessions / permissions | `.agent/rules/auth_rules.md` (if exists) |
-| Database / migrations / queries | `.agent/rules/db_rules.md` (if exists) |
-| Background jobs / queues / scheduling | `.agent/rules/jobs_rules.md` (if exists) |
-| API endpoints / serializers / validation | `.agent/rules/api_rules.md` (if exists) |
-
-> These files are created by `/bootstrap` when a domain has 5+ concentrated conventions. If a file doesn't exist for a domain, the relevant rules are here in CODING_STANDARDS.md.
-
+If your task touches auth, DB, jobs, or API domains, check for `.agent/rules/{domain}_rules.md` and read it before starting.
 
 ## Skill Selection & Orchestration
-You have a vast library of specialized skills available. **Use them proactively** — don't wing it when a skill exists for the task.
 
-### How Skill Selection Works
-1. **Before starting any implementation task**, mentally scan your available skills for matches.
-2. If a relevant skill exists, **read its SKILL.md first**, then follow its guidance.
-3. **Announce your choice**: *"I am invoking the [skill-name] skill to ensure this follows best practices."*
-4. When multiple skills could apply, invoke the most specific one (e.g., `react-patterns` over `frontend-design` for a React component).
-5. **When in doubt, invoke the skill.** Reading a SKILL.md costs 30 seconds. Getting it wrong costs hours.
+**Use skills proactively** — scan available skills before any implementation task. If a match exists, read its `SKILL.md` first, announce your choice, and follow its guidance. Skills OVERRIDE pre-trained knowledge. When in doubt, invoke the skill.
 
-### When to Invoke Skills (Non-Negotiable)
-- **Building with a specific framework/library** → find the matching skill (React, Next.js, Django, FastAPI, etc.)
-- **Touching security** (auth, input validation, secrets, API exposure) → invoke a security skill
-- **Writing tests** → invoke the testing skill for your language/framework
-- **Designing a database schema or API** → invoke the design/architecture skill
-- **Debugging a bug** → invoke `systematic-debugging` before guessing
-- **Deploying or containerizing** → invoke the deployment skill for your platform
-- **Integrating a payment provider, email service, or external API** → check for a dedicated skill first
-- **Working with AI/LLM features** → invoke the relevant AI skill (RAG, agents, prompts)
-- **Writing documentation** → invoke the documentation skill for the format you need
-- **Unfamiliar domain or new library** → research skill first, then build
-
-### What NOT to Do
-- ❌ Skip skills because "I already know this" — the skill may have guardrails you'd miss
-- ❌ Hardcode patterns from memory when a skill has the latest best practices
-- ❌ Use a generic approach when a project-specific skill exists
+**Invoke skills for:** frameworks, security, testing, DB/API design, debugging, deployment, integrations, AI/LLM, docs, unfamiliar domains.
 
 ## Git Commit Convention
 
-**Format:** `type(scope): descriptive message`
+**Format:** `type(scope): descriptive message` — imperative mood, max 72 chars.
 
 | Type | When to use |
 |------|------------|
-| `feat` | New feature or functionality |
-| `fix` | Bug fix |
-| `refactor` | Code restructuring without behavior change |
-| `test` | Adding or updating tests |
-| `docs` | Documentation changes |
-| `chore` | Tooling, workflows, config, dependencies |
-| `style` | Formatting, whitespace, no logic change |
+| `feat` | New feature | `fix` | Bug fix | `refactor` | No behavior change |
+| `test` | Tests | `docs` | Docs | `chore` | Tooling/config | `style` | Formatting |
 
-**Scope** = the module, app, or area affected (e.g., `pricing`, `auth`, `db`, `workflows`).
-
-**Rules:**
-- Subject line max 72 characters.
-- Use imperative mood: "add filter" not "added filter".
-- Reference the `[BUG]`/`[FIX]`/`[FEATURE]` from `progress.md` when applicable.
-- One commit per completed item. Don't bundle unrelated changes.
-
-**Examples:**
-```
-feat(pricing): implement UndercutBracket model with tenant FK
-fix(sending): guard against None accounts on sending page
-refactor(db): extract monitoring queries into dedicated mixin
-test(replies): add 11 tests for intent classification edge cases
-docs(context): update CODEBASE_CONTEXT.md with new schema tables
-chore(workflows): add sprint velocity to resume workflow
-```
+**Rules:** Reference `[BUG]`/`[FIX]`/`[FEATURE]` from `progress.md`. One commit per item. Valid scopes and examples in `CODING_STANDARDS_DOMAIN.md`.
 
 ## AI Discipline Rules (Prevent Common AI Failures)
 
@@ -102,19 +50,19 @@ chore(workflows): add sprint velocity to resume workflow
 - If you think something SHOULD be added, ASK the user first. Never add it silently.
 
 ### No Phantom Dependencies
-- **NEVER import a package that isn't in the dependency file** (requirements.txt / package.json / etc). Add it FIRST, then use it.
+- **NEVER import a crate that isn't in `Cargo.toml`.** Add it with `cargo add <crate>` FIRST, then use it.
 - Before using any library method, **verify it exists** in that version. Don't hallucinate API methods.
 
 ### No Placeholder Code
-- **NEVER write `# TODO`, `pass`, `...`, or `NotImplementedError`** as final code. Every function must be fully implemented before marking the task done.
+- **NEVER write `// TODO`, `todo!()`, `unimplemented!()`, or `unreachable!()`** as final code. Every function must be fully implemented before marking the task done.
 
 ### No Hallucinated APIs
 - Before calling any external library method, **verify the method exists** by checking docs or the installed package.
 - If unsure, say so and check rather than assuming.
 
 ### No Silent Failures
-- **NEVER write code that swallows errors silently.** Every `except`/`catch` block must either re-raise, log, or return a meaningful error.
-- `except: pass` / `catch {}` is permanently BANNED.
+- **NEVER write code that swallows errors silently.** Every error must be propagated (`?`), logged, or returned as a meaningful error.
+- `let _ = fallible_call()` (discarding `Result`) is permanently BANNED. Use `if let Err(e) = ...` or propagate with `?`.
 
 ### No Over-Engineering
 - Match the spec's complexity level. No abstractions without 2+ concrete implementations.
@@ -151,7 +99,7 @@ chore(workflows): add sprint velocity to resume workflow
 - **Before creating ANY new file, function, class, or utility**, search the codebase first:
   1. Search file contents for the function/class name
   2. Search for the file by name
-  3. Check relevant module exports / `__init__` files
+  3. Check relevant module exports / `mod.rs` / `lib.rs` files
 - If it already exists, **USE IT**. Do not recreate it.
 - If a similar function exists, **extend it** — don't create a parallel version.
 - When in doubt, **ASK the user**: "I can't find X — does it exist, or should I create it?"
@@ -164,28 +112,10 @@ chore(workflows): add sprint velocity to resume workflow
 - If no skill matches, proceed normally.
 
 ## File Size Limits
-- **Max 300 lines** per source file. If approaching 250, plan to split.
+- **Max 300 lines** per source file. If approaching 250, plan to split into submodules.
 - **Max 50 lines** per function/method.
-- **Max 200 lines** per class.
+- **Max 200 lines** per `impl` block. Split into multiple `impl` blocks or extract into traits/helpers.
 
-## PowerShell Environment
-- **ALWAYS activate the virtual environment before ANY `python` or `pip` command:**
-  ```powershell
-  .\venv\Scripts\Activate.ps1
-  ```
-- **NEVER run `pip install` without the venv active.** This installs to system Python and breaks other projects.
-- Verify venv is active: prompt shows `(venv)` prefix. If not, activate first.
-- Use `;` to chain commands, **NEVER** `&&`
-- **NEVER use inline `python -c "..."`** for complex code. Write a `.py` file instead.
-- Special characters that break PowerShell: `|`, `>`, `<`, `$`, `()`, `{}`
-- Write Python scripts to files instead of inline commands.
+## Rust / Cargo & Domain Rules
 
-## Git Branching Strategy
-
-### Two-Branch Model
-- **`main`** — Production only. Code merges here when ready to deploy.
-- **`dev`** — Active development. All work happens here.
-- `/implement-next` always runs on `dev`.
-- Tests always run against local dev services on `dev` branch.
-- Merge `dev` → `main` only when all tests pass and feature is complete.
-- After merge, run migrations against production.
+> Tech-stack-specific rules, code organization, module hierarchy, and branching strategy are in `CODING_STANDARDS_DOMAIN.md` (Part 4).

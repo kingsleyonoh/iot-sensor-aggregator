@@ -1,0 +1,16 @@
+target/
+.git/
+.gitignore
+.env
+.env.local
+.env.production
+.agent/
+.claude/
+.yolo/
+docs/
+tests/
+*.md
+!README.md
+CLAUDE.md
+AGENTS.md
+.cursorrules

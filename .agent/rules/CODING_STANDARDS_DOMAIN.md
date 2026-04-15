@@ -6,7 +6,7 @@
 
 ### Dev Branch Workflow
 1. All implementation work happens on `dev` branch
-2. Tests run against local services ({{LOCAL_SERVICES}})
+2. Tests run against local services (local TimescaleDB, local NATS)
 3. Each completed item → commit → push to `dev`
 4. Run full test suite frequently
 
@@ -56,8 +56,8 @@
 
 Before merging ANY feature to `main`:
 
-1. **All tests pass** — `python -m pytest` / `npm test` / equivalent shows 0 failures
-2. **No console.log / print debugging** — remove all debug output
+1. **All tests pass** — `cargo test` shows 0 failures, `cargo clippy -- -D warnings` shows 0 warnings
+2. **No println! debugging** — remove all debug output
 3. **No TODO/FIXME/HACK** — resolve them or create tickets
 4. **Error handling exists** — no unhandled exceptions in user flows
 5. **Types are complete** — no `any` / `Any` types in TypeScript/Python typed code
@@ -65,25 +65,85 @@ Before merging ANY feature to `main`:
 7. **Environment variables documented** — new ones added to `.env.example`
 8. **Linting passes** — code matches project style rules
 
+## Git Commit Convention — Project Scopes & Examples
+
+**Scope** = the module or area affected. Valid scopes: `consumer`, `anomaly`, `api`, `db`, `lib`, `config`, `simulator`, `migrations`, `docker`, `ci`, `workflows`.
+
+**Examples:**
+```
+feat(consumer): add NATS JetStream consumer for sensor telemetry
+fix(anomaly): guard against NaN readings in z-score calculation
+refactor(db): extract TimescaleDB hypertable setup into migration
+test(api): add integration tests for sensor registration endpoint
+docs(context): update CODEBASE_CONTEXT.md with new schema tables
+chore(docker): add TimescaleDB and NATS to docker-compose
+```
+
+## Rust / Cargo Environment
+- **ALWAYS use `cargo` commands for building, testing, and running.** Never call `rustc` directly for project builds.
+- **Linting:** `cargo clippy -- -D warnings` — treat all warnings as errors.
+- **Formatting:** `cargo fmt` — run before every commit. `cargo fmt -- --check` in CI.
+- **Testing:** `cargo test` — run the full test suite before marking any task done.
+- **Database migrations:** use `sqlx-cli` → `sqlx migrate run` to apply, `sqlx migrate add <name>` to create.
+- **Offline mode:** after schema changes, run `cargo sqlx prepare` to regenerate `sqlx-data.json` for compile-time query checking.
+- Use `;` to chain PowerShell commands, **NEVER** `&&`
+- Special characters that break PowerShell: `|`, `>`, `<`, `$`, `()`, `{}`
+- When writing one-off scripts or test harnesses, create a Rust file under `src/bin/` or use `examples/`, not inline shell commands.
+
 ## Code Organization Conventions
 
-### Import Order
-1. Standard library imports
-2. Third-party package imports
-3. Local/project imports
-4. Blank line between each group
-
 ### Naming Conventions
-- **Files:** `snake_case.py` / `kebab-case.ts` (follow project convention)
-- **Classes:** `PascalCase`
-- **Functions/Methods:** `snake_case` (Python) / `camelCase` (JS/TS)
+- **Files/Modules:** `snake_case.rs`
+- **Structs/Enums:** `PascalCase`
+- **Functions/Methods:** `snake_case`
 - **Constants:** `UPPER_SNAKE_CASE`
-- **Private:** Prefix with `_` (Python)
+- **Traits:** `PascalCase`
+- **Crate-private items:** no prefix convention — use `pub(crate)` for module-level visibility
+
+### Import Order
+Separate each group with a blank line:
+1. Standard library (`std::`)
+2. External crates (`tokio::`, `axum::`, `sqlx::`, `serde::`, `nats::`, etc.)
+3. Local crate modules (`crate::`, `super::`)
+
+```rust
+use std::sync::Arc;
+
+use axum::{Router, extract::State};
+use sqlx::PgPool;
+use tokio::sync::RwLock;
+
+use crate::config::AppConfig;
+use crate::db::sensors;
+```
 
 ### Project Structure
 - Follow the structure defined in `CODEBASE_CONTEXT.md`
 - New modules go in the documented location for that type
 - If unsure where something belongs, check `CODEBASE_CONTEXT.md` or ask
+
+## Module Dependency Hierarchy
+Violations of this hierarchy indicate an architecture smell. If a module needs to call "upward," use events, callbacks, or trait abstractions.
+
+```
+lib/ (errors, tenant, notifications, workflows) → nothing (leaf modules)
+db/ → lib/
+consumer/ → lib/, db/
+anomaly/ → lib/, db/
+api/ → lib/, db/
+main.rs → consumer/, anomaly/, api/, db/, config
+simulator (bin) → nothing (standalone)
+```
+
+## Git Branching Strategy
+
+### Two-Branch Model
+- **`main`** — Production only. Code merges here when ready to deploy.
+- **`dev`** — Active development. All work happens here.
+- `/implement-next` always runs on `dev`.
+- Tests always run against local dev services on `dev` branch.
+- Merge `dev` → `main` only when all tests pass and feature is complete.
+- After merge, run migrations against production.
 
 ## Logging Standards
 - Use structured logging (JSON format in production)

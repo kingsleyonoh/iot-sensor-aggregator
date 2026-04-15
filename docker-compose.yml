@@ -1,0 +1,21 @@
+services:
+  nats:
+    image: nats:2-alpine
+    ports:
+      - "${NATS_HOST_PORT:-4223}:4222"
+      - "${NATS_MONITOR_PORT:-8223}:8222"  # monitoring
+    restart: unless-stopped
+
+  timescaledb:
+    image: timescale/timescaledb:latest-pg16
+    environment:
+      - POSTGRES_DB=iot
+      - POSTGRES_PASSWORD=devpass
+    ports:
+      - "${TIMESCALEDB_HOST_PORT:-5442}:5432"
+    volumes:
+      - timescale_dev_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  timescale_dev_data:
