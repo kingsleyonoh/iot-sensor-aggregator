@@ -260,7 +260,7 @@ This project runs on a DigitalOcean VPS behind Traefik with automatic image pull
 | `iot-sensor-aggregator` | Rust service (512MB, 1 CPU) -- ingestion, API, anomaly detection |
 | `nats` | NATS 2.x Alpine (256MB) -- message broker |
 | `timescaledb` | TimescaleDB on PostgreSQL 16 (1GB) -- time-series storage |
-| Traefik | TLS termination and routing at `iot.kingsleyonoh.com` |
+| Traefik | TLS termination and routing (configured for `iot.kingsleyonoh.com`) |
 
 ### Self-Host
 
