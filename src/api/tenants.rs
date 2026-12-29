@@ -72,8 +72,8 @@ pub async fn register_handler(
     // Generate random API key with iot_sk_ prefix
     let raw_key = generate_api_key();
 
-    // Hash the key with argon2
-    let key_hash = hash_api_key(&raw_key)?;
+    // Hash the key with argon2 off the async worker pool
+    let key_hash = hash_api_key_async(raw_key.clone()).await?;
 
     // Extract prefix for fast lookup (first 8 chars after "iot_sk_")
     let key_prefix = extract_api_key_prefix(&raw_key);
@@ -168,6 +168,16 @@ fn extract_api_key_prefix(api_key: &str) -> String {
     } else {
         api_key.chars().take(8).collect()
     }
+}
+
+/// Hash an API key with argon2 on Tokio's blocking thread pool.
+async fn hash_api_key_async(raw_key: String) -> Result<String, AppError> {
+    tokio::task::spawn_blocking(move || hash_api_key(&raw_key))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, "API key hashing task panicked or cancelled");
+            AppError::InternalError("Failed to hash API key".to_string())
+        })?
 }
 
 /// Hash an API key with argon2.

@@ -7,6 +7,7 @@
 //! detector for rule evaluation.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use futures::StreamExt;
 use serde::Deserialize;
@@ -18,10 +19,17 @@ use uuid::Uuid;
 
 use crate::anomaly::evaluator::evaluate_batch;
 use crate::consumer::batch::{BatchBuffer, ValidatedReading};
-use crate::consumer::devices::ensure_device_registered;
+use crate::consumer::devices::{DeviceRegistrationCache, ensure_device_belongs_to_tenant};
 use crate::shared::notifications::NotificationEmitter;
 use crate::shared::tenant::TenantResolver;
 use crate::shared::workflows::WorkflowTrigger;
+
+/// Maximum accepted NATS message payload size (64 KiB) to guard against oversized JSON DoS.
+pub const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+/// NATS connection timeout.
+const NATS_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// NATS request/flush timeout.
+const NATS_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Raw sensor message received from NATS.
 ///
@@ -38,7 +46,7 @@ pub struct SensorMessage {
     pub tenant_api_key: String,
 }
 
-/// Validate that a sensor reading has finite value and non-empty
+/// Validate that a sensor reading has finite value and safe non-empty
 /// metric/unit fields.
 ///
 /// Returns `Ok(())` if valid, `Err(reason)` if invalid.
@@ -52,13 +60,33 @@ pub fn validate_reading(value: f64, metric: &str, unit: &str) -> Result<(), Stri
     if metric.len() > 128 {
         return Err(format!("metric exceeds max length 128 (got {})", metric.len()));
     }
+    if metric
+        .chars()
+        .any(|c| c.is_whitespace() || c.is_control() || c == '*' || c == '>')
+    {
+        return Err("metric contains invalid characters".to_string());
+    }
     if unit.trim().is_empty() {
         return Err("unit must not be empty".to_string());
     }
     if unit.len() > 64 {
         return Err(format!("unit exceeds max length 64 (got {})", unit.len()));
     }
+    if unit.chars().any(|c| c.is_control()) {
+        return Err("unit contains control characters".to_string());
+    }
     Ok(())
+}
+
+/// Build hardened NATS connection options with explicit connect and request timeouts.
+pub fn connect_options(nats_token: Option<&str>) -> async_nats::ConnectOptions {
+    let mut opts = async_nats::ConnectOptions::new()
+        .connection_timeout(NATS_CONNECT_TIMEOUT)
+        .request_timeout(Some(NATS_REQUEST_TIMEOUT));
+    if let Some(token) = nats_token.filter(|t| !t.is_empty()) {
+        opts = opts.token(token.to_string());
+    }
+    opts
 }
 
 /// Parse a SensorMessage into a ValidatedReading.
@@ -104,19 +132,55 @@ pub async fn run_consumer(
     notification_emitter: NotificationEmitter,
     workflow_trigger: WorkflowTrigger,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let client = if let Some(token) = nats_token {
-        async_nats::ConnectOptions::new()
-            .token(token.to_string())
-            .connect(nats_url)
-            .await?
-    } else {
-        async_nats::connect(nats_url).await?
-    };
-    let mut subscriber = client.subscribe(subject.to_string()).await?;
+    run_consumer_with_status(
+        nats_url,
+        subject,
+        nats_token,
+        tenant_resolver,
+        batch_buffer,
+        pool,
+        notification_emitter,
+        workflow_trigger,
+        |_| {},
+    )
+    .await
+}
 
+/// Run the NATS consumer loop, invoking `on_connected` only after a real
+/// connection and subscription have been established.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_consumer_with_status<F>(
+    nats_url: &str,
+    subject: &str,
+    nats_token: Option<&str>,
+    tenant_resolver: Arc<TenantResolver>,
+    batch_buffer: Arc<BatchBuffer>,
+    pool: PgPool,
+    notification_emitter: NotificationEmitter,
+    workflow_trigger: WorkflowTrigger,
+    on_connected: F,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    F: Fn(bool) + Send + Sync,
+{
+    let client = connect_options(nats_token).connect(nats_url).await?;
+    let mut subscriber = client.subscribe(subject.to_string()).await?;
+    let device_cache = DeviceRegistrationCache::new();
+
+    on_connected(true);
     info!(subject, "NATS consumer subscribed");
 
     while let Some(msg) = subscriber.next().await {
+        if msg.payload.len() > MAX_MESSAGE_BYTES {
+            warn!(
+                size = msg.payload.len(),
+                max = MAX_MESSAGE_BYTES,
+                "Oversized NATS message, dropping"
+            );
+            metrics::counter!("iot_nats_messages_invalid_total").increment(1);
+            continue;
+        }
+
         let sensor_msg: SensorMessage = match serde_json::from_slice(&msg.payload) {
             Ok(m) => m,
             Err(e) => {
@@ -154,15 +218,32 @@ pub async fn run_consumer(
             }
         };
 
-        // Auto-register device if unknown
-        if let Err(e) =
-            ensure_device_registered(&pool, sensor_msg.device_id, tenant.id).await
+        // Auto-register device if unknown and verify tenant ownership
+        match ensure_device_belongs_to_tenant(
+            &pool,
+            sensor_msg.device_id,
+            tenant.id,
+            Some(&device_cache),
+        )
+        .await
         {
-            warn!(
-                device_id = %sensor_msg.device_id,
-                error = %e,
-                "Failed to auto-register device, continuing"
-            );
+            Ok(true) => {}
+            Ok(false) => {
+                warn!(
+                    device_id = %sensor_msg.device_id,
+                    tenant_id = %tenant.id,
+                    "Device belongs to a different tenant, dropping message"
+                );
+                metrics::counter!("iot_nats_messages_invalid_total").increment(1);
+                continue;
+            }
+            Err(e) => {
+                warn!(
+                    device_id = %sensor_msg.device_id,
+                    error = %e,
+                    "Failed to auto-register device, continuing"
+                );
+            }
         }
 
         // Parse message into validated reading
@@ -196,6 +277,7 @@ pub async fn run_consumer(
         }
     }
 
+    on_connected(false);
     Ok(())
 }
 

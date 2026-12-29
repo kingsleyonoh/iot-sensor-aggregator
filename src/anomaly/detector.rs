@@ -82,6 +82,10 @@ pub async fn evaluate_deviation(
     threshold_stddevs: f64,
     window_minutes: i32,
 ) -> Result<DeviationResult, sqlx::Error> {
+    if window_minutes <= 0 || !value.is_finite() || !threshold_stddevs.is_finite() {
+        return Ok(DeviationResult::Skipped);
+    }
+
     let stats = sqlx::query_as::<_, AggregateStats>(
         "SELECT \
              avg(avg_value)::double precision AS mean, \

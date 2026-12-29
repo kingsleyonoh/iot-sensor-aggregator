@@ -210,7 +210,10 @@ pub async fn update_handler(
     .ok_or_else(|| AppError::RuleNotFound(rule_id.to_string()))?;
 
     let mut errors = Vec::new();
-    if let Some(ref m) = body.metric { collect_error(&mut errors, require_max_length("metric", m, 128)); }
+    if let Some(ref m) = body.metric {
+        collect_error(&mut errors, require_non_empty("metric", m));
+        collect_error(&mut errors, require_max_length("metric", m, 128));
+    }
     if let Some(ref ct) = body.condition_type { validate_condition_type(&mut errors, ct); }
     if let Some(ref sev) = body.severity { validate_severity(&mut errors, sev); }
     if let Some(tv) = body.threshold_value { collect_error(&mut errors, require_finite("threshold_value", tv)); }

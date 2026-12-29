@@ -17,6 +17,8 @@ use time::OffsetDateTime;
 use tracing::{error, info};
 use uuid::Uuid;
 
+use iot_sensor_aggregator::config::redact_url_userinfo;
+use iot_sensor_aggregator::consumer::nats::connect_options;
 use iot_sensor_aggregator::simulator::generators::{
     MetricType, inject_anomaly, power_from_voltage, should_inject_anomaly,
     solar_voltage, temperature,
@@ -66,10 +68,10 @@ async fn main() {
         "Starting simulator"
     );
 
-    let client = match async_nats::connect(&nats_url).await {
+    let client = match connect_options(None).connect(&nats_url).await {
         Ok(c) => c,
         Err(e) => {
-            error!(error = %e, url = %nats_url, "Failed to connect to NATS");
+            error!(error = %e, url = %redact_url_userinfo(&nats_url), "Failed to connect to NATS");
             std::process::exit(1);
         }
     };
@@ -159,6 +161,6 @@ async fn main() {
             }
         }
 
-        tokio::time::sleep(Duration::from_millis(args.frequency_ms)).await;
+        tokio::time::sleep(Duration::from_millis(args.frequency_ms.max(1))).await;
     }
 }

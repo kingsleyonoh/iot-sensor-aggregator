@@ -44,11 +44,12 @@ pub struct BatchBuffer {
 impl BatchBuffer {
     /// Create a new BatchBuffer.
     pub fn new(pool: PgPool, batch_size: usize, flush_interval_ms: u64) -> Self {
+        let effective_batch_size = batch_size.max(1);
         Self {
             pool,
-            batch_size,
-            buffer: Mutex::new(Vec::with_capacity(batch_size)),
-            flush_interval_ms,
+            batch_size: effective_batch_size,
+            buffer: Mutex::new(Vec::with_capacity(effective_batch_size)),
+            flush_interval_ms: flush_interval_ms.max(1),
         }
     }
 
