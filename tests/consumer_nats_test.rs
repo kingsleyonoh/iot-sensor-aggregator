@@ -7,7 +7,7 @@
 use uuid::Uuid;
 
 use iot_sensor_aggregator::consumer::nats::{
-    SensorMessage, parse_sensor_message, validate_reading,
+    SensorMessage, check_device_tenant_ownership, parse_sensor_message, validate_reading,
 };
 
 // ═══════════════════════════════════════════════════════════════════
@@ -188,4 +188,24 @@ fn validate_accepts_zero_value() {
 fn validate_accepts_negative_value() {
     let result = validate_reading(-40.0, "temperature", "celsius");
     assert!(result.is_ok(), "Negative values are valid");
+}
+
+// ═══════════════════════════════════════════════════════════════════
+// Fail-Closed Tenant Ownership Verification
+// ═══════════════════════════════════════════════════════════════════
+
+#[tokio::test]
+async fn check_device_tenant_ownership_fails_closed_on_db_error() {
+    let lazy_pool = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_millis(250))
+        .connect_lazy("postgresql://invalid:invalid@127.0.0.1:1/none")
+        .expect("lazy pool");
+
+    let device_id = Uuid::new_v4();
+    let tenant_id = Uuid::new_v4();
+
+    assert!(
+        !check_device_tenant_ownership(&lazy_pool, device_id, tenant_id, None).await,
+        "DB error during tenant ownership check must fail closed"
+    );
 }

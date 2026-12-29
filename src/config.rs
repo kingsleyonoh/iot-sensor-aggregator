@@ -74,13 +74,19 @@ impl fmt::Debug for AppConfig {
             .field("deviation_min_samples", &self.deviation_min_samples)
             .field("raw_retention_days", &self.raw_retention_days)
             .field("notification_hub_enabled", &self.notification_hub_enabled)
-            .field("notification_hub_url", &self.notification_hub_url)
+            .field(
+                "notification_hub_url",
+                &redact_url_userinfo(&self.notification_hub_url),
+            )
             .field(
                 "notification_hub_api_key",
                 &self.notification_hub_api_key.as_ref().map(|_| "[REDACTED]"),
             )
             .field("workflow_engine_enabled", &self.workflow_engine_enabled)
-            .field("workflow_engine_url", &self.workflow_engine_url)
+            .field(
+                "workflow_engine_url",
+                &redact_url_userinfo(&self.workflow_engine_url),
+            )
             .field(
                 "workflow_engine_api_key",
                 &self.workflow_engine_api_key.as_ref().map(|_| "[REDACTED]"),
@@ -100,12 +106,21 @@ impl fmt::Debug for AppConfig {
     }
 }
 
-/// Strip embedded `user:pass@` credentials from a URL before logging or debugging.
+/// Strip embedded `user:pass@` credentials from a URL (with or without scheme)
+/// before logging or debugging. Splits authority from path/query/fragment so
+/// `@` in paths or query strings is not over-redacted.
 pub fn redact_url_userinfo(url: &str) -> String {
-    if let Some((scheme, rest)) = url.split_once("://")
-        && let Some((_, host_and_path)) = rest.rsplit_once('@')
-    {
-        return format!("{scheme}://[REDACTED]@{host_and_path}");
+    let (scheme, rest) = match url.split_once("://") {
+        Some((s, after)) => (Some(s), after),
+        None => (None, url),
+    };
+    let split_idx = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, suffix) = rest.split_at(split_idx);
+    if let Some((_, host_and_port)) = authority.rsplit_once('@') {
+        return match scheme {
+            Some(s) => format!("{s}://[REDACTED]@{host_and_port}{suffix}"),
+            None => format!("[REDACTED]@{host_and_port}{suffix}"),
+        };
     }
     url.to_string()
 }

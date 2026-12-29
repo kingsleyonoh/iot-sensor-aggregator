@@ -74,7 +74,7 @@ pub async fn persist_alert(
 
 /// Sanitize a single NATS subject token to prevent subject separator or wildcard injection.
 pub fn sanitize_subject_token(token: &str) -> String {
-    token
+    let sanitized: String = token
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
@@ -83,7 +83,12 @@ pub fn sanitize_subject_token(token: &str) -> String {
                 '_'
             }
         })
-        .collect()
+        .collect();
+    if sanitized.is_empty() || sanitized.chars().all(|c| c == '_') {
+        "unknown".to_string()
+    } else {
+        sanitized
+    }
 }
 
 /// Publish an alert event to NATS.

@@ -82,7 +82,11 @@ pub async fn evaluate_deviation(
     threshold_stddevs: f64,
     window_minutes: i32,
 ) -> Result<DeviationResult, sqlx::Error> {
-    if window_minutes <= 0 || !value.is_finite() || !threshold_stddevs.is_finite() {
+    if window_minutes <= 0
+        || !value.is_finite()
+        || !threshold_stddevs.is_finite()
+        || threshold_stddevs < 0.0
+    {
         return Ok(DeviationResult::Skipped);
     }
 
@@ -110,11 +114,12 @@ pub async fn evaluate_deviation(
     }
 
     let mean = match stats.mean {
-        Some(m) => m,
-        None => return Ok(DeviationResult::Skipped),
+        Some(m) if m.is_finite() => m,
+        _ => return Ok(DeviationResult::Skipped),
     };
 
     let stddev = match stats.stddev {
+        Some(s) if !s.is_finite() || s < 0.0 => return Ok(DeviationResult::Skipped),
         Some(s) if s > 0.0 => s,
         // Zero stddev means all values identical — any deviation fires
         Some(_) => {

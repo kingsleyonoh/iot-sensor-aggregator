@@ -3,6 +3,7 @@
 //! Uses DashMap for concurrent access with bounded capacity and idle
 //! eviction so rotating keys cannot exhaust memory or retain raw secrets.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use dashmap::DashMap;
@@ -12,6 +13,8 @@ use sha2::{Digest, Sha256};
 const MAX_BUCKETS: usize = 10_000;
 /// Buckets idle longer than this are fully refilled and safe to evict.
 const IDLE_EVICTION_AGE: Duration = Duration::from_secs(120);
+/// Minimum interval between full-map idle-bucket scans when at capacity.
+const PRUNE_COOLDOWN_MS: u64 = 10_000;
 
 /// A single token bucket entry.
 #[derive(Debug, Clone)]
@@ -38,6 +41,8 @@ fn hash_key(key: &str) -> [u8; 32] {
 pub struct RateLimiter {
     buckets: DashMap<[u8; 32], Bucket>,
     max_buckets: usize,
+    created_at: Instant,
+    last_prune_ms: AtomicU64,
 }
 
 impl RateLimiter {
@@ -51,6 +56,8 @@ impl RateLimiter {
         Self {
             buckets: DashMap::new(),
             max_buckets: max_buckets.max(1),
+            created_at: Instant::now(),
+            last_prune_ms: AtomicU64::new(u64::MAX),
         }
     }
 
@@ -64,10 +71,27 @@ impl RateLimiter {
         self.buckets.is_empty()
     }
 
-    /// Evict idle buckets (older than `IDLE_EVICTION_AGE`).
+    /// Evict idle buckets (older than `IDLE_EVICTION_AGE`), throttled by
+    /// `PRUNE_COOLDOWN_MS` so an active-key flood cannot trigger a full-map
+    /// `retain()` on every unknown-key request.
     fn evict_idle(&self, now: Instant) {
-        self.buckets
-            .retain(|_, bucket| now.duration_since(bucket.last_refill) < IDLE_EVICTION_AGE);
+        let now_ms = now
+            .saturating_duration_since(self.created_at)
+            .as_millis()
+            .min(u64::MAX as u128 - 1) as u64;
+        let last = self.last_prune_ms.load(Ordering::Relaxed);
+        if last != u64::MAX && now_ms.saturating_sub(last) < PRUNE_COOLDOWN_MS {
+            return;
+        }
+        if self
+            .last_prune_ms
+            .compare_exchange(last, now_ms, Ordering::Relaxed, Ordering::Relaxed)
+            .is_ok()
+        {
+            self.buckets.retain(|_, bucket| {
+                now.saturating_duration_since(bucket.last_refill) < IDLE_EVICTION_AGE
+            });
+        }
     }
 
     /// Check if the request is allowed under the given limit.
@@ -104,7 +128,9 @@ impl RateLimiter {
         let bucket = entry.value_mut();
 
         // Refill tokens based on elapsed time
-        let elapsed = now.duration_since(bucket.last_refill).as_secs_f64();
+        let elapsed = now
+            .saturating_duration_since(bucket.last_refill)
+            .as_secs_f64();
         bucket.tokens = (bucket.tokens + elapsed * refill_rate).min(max);
         bucket.last_refill = now;
 

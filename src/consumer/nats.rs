@@ -146,6 +146,49 @@ pub async fn run_consumer(
     .await
 }
 
+/// Wait until the shutdown watch channel observes `true`.
+async fn wait_for_shutdown(shutdown: &mut tokio::sync::watch::Receiver<bool>) {
+    while !*shutdown.borrow_and_update() {
+        if shutdown.changed().await.is_err() {
+            std::future::pending::<()>().await;
+            return;
+        }
+    }
+}
+
+/// Verify that `device_id` belongs to `tenant_id`, auto-registering unknown
+/// devices. Fails closed on ownership mismatch or DB error so unverified
+/// readings are never buffered.
+pub async fn check_device_tenant_ownership(
+    pool: &PgPool,
+    device_id: Uuid,
+    tenant_id: Uuid,
+    device_cache: Option<&DeviceRegistrationCache>,
+) -> bool {
+    match ensure_device_belongs_to_tenant(pool, device_id, tenant_id, device_cache).await {
+        Ok(true) => true,
+        Ok(false) => {
+            warn!(
+                device_id = %device_id,
+                tenant_id = %tenant_id,
+                "Device belongs to a different tenant, dropping message"
+            );
+            metrics::counter!("iot_nats_messages_invalid_total").increment(1);
+            false
+        }
+        Err(e) => {
+            warn!(
+                device_id = %device_id,
+                tenant_id = %tenant_id,
+                error = %e,
+                "Failed to verify device tenant ownership, dropping message"
+            );
+            metrics::counter!("iot_nats_messages_invalid_total").increment(1);
+            false
+        }
+    }
+}
+
 /// Run the NATS consumer loop, invoking `on_connected` only after a real
 /// connection and subscription have been established.
 #[allow(clippy::too_many_arguments)]
@@ -163,14 +206,73 @@ pub async fn run_consumer_with_status<F>(
 where
     F: Fn(bool) + Send + Sync,
 {
-    let client = connect_options(nats_token).connect(nats_url).await?;
-    let mut subscriber = client.subscribe(subject.to_string()).await?;
+    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
+    run_consumer_with_shutdown(
+        nats_url,
+        subject,
+        nats_token,
+        tenant_resolver,
+        batch_buffer,
+        pool,
+        notification_emitter,
+        workflow_trigger,
+        shutdown_rx,
+        on_connected,
+    )
+    .await
+}
+
+/// Run the NATS consumer loop with cooperative shutdown support, invoking
+/// `on_connected` only after a real connection and subscription succeed.
+#[allow(clippy::too_many_arguments)]
+pub async fn run_consumer_with_shutdown<F>(
+    nats_url: &str,
+    subject: &str,
+    nats_token: Option<&str>,
+    tenant_resolver: Arc<TenantResolver>,
+    batch_buffer: Arc<BatchBuffer>,
+    pool: PgPool,
+    notification_emitter: NotificationEmitter,
+    workflow_trigger: WorkflowTrigger,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+    on_connected: F,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+where
+    F: Fn(bool) + Send + Sync,
+{
+    let client = tokio::select! {
+        biased;
+        () = wait_for_shutdown(&mut shutdown) => {
+            on_connected(false);
+            return Ok(());
+        }
+        res = connect_options(nats_token).connect(nats_url) => res?,
+    };
+    let mut subscriber = tokio::select! {
+        biased;
+        () = wait_for_shutdown(&mut shutdown) => {
+            on_connected(false);
+            return Ok(());
+        }
+        res = client.subscribe(subject.to_string()) => res?,
+    };
     let device_cache = DeviceRegistrationCache::new();
 
     on_connected(true);
     info!(subject, "NATS consumer subscribed");
 
-    while let Some(msg) = subscriber.next().await {
+    loop {
+        let msg = tokio::select! {
+            biased;
+            () = wait_for_shutdown(&mut shutdown) => {
+                info!("NATS consumer received shutdown signal, stopping");
+                break;
+            }
+            next_msg = subscriber.next() => match next_msg {
+                Some(msg) => msg,
+                None => break,
+            },
+        };
         if msg.payload.len() > MAX_MESSAGE_BYTES {
             warn!(
                 size = msg.payload.len(),
@@ -218,8 +320,8 @@ where
             }
         };
 
-        // Auto-register device if unknown and verify tenant ownership
-        match ensure_device_belongs_to_tenant(
+        // Auto-register device if unknown and verify tenant ownership (fail closed)
+        if !check_device_tenant_ownership(
             &pool,
             sensor_msg.device_id,
             tenant.id,
@@ -227,23 +329,7 @@ where
         )
         .await
         {
-            Ok(true) => {}
-            Ok(false) => {
-                warn!(
-                    device_id = %sensor_msg.device_id,
-                    tenant_id = %tenant.id,
-                    "Device belongs to a different tenant, dropping message"
-                );
-                metrics::counter!("iot_nats_messages_invalid_total").increment(1);
-                continue;
-            }
-            Err(e) => {
-                warn!(
-                    device_id = %sensor_msg.device_id,
-                    error = %e,
-                    "Failed to auto-register device, continuing"
-                );
-            }
+            continue;
         }
 
         // Parse message into validated reading

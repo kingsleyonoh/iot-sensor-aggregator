@@ -61,7 +61,15 @@ fn app_config_debug_redacts_secrets() {
     set_required_vars();
     unsafe {
         std::env::set_var("NATS_TOKEN", "super-nats-token");
+        std::env::set_var(
+            "NOTIFICATION_HUB_URL",
+            "https://hubuser:huburlpass@hub.internal/notify",
+        );
         std::env::set_var("NOTIFICATION_HUB_API_KEY", "hub-secret-key");
+        std::env::set_var(
+            "WORKFLOW_ENGINE_URL",
+            "https://wfuser:wfurlpass@wf.internal/hooks",
+        );
         std::env::set_var("WORKFLOW_ENGINE_API_KEY", "wf-api-secret");
         std::env::set_var("WORKFLOW_ENGINE_WEBHOOK_SECRET", "wf-hmac-secret");
     }
@@ -71,6 +79,14 @@ fn app_config_debug_redacts_secrets() {
 
     assert!(!dbg.contains("dbsecret"), "DATABASE_URL leaked in Debug");
     assert!(!dbg.contains("natspass"), "NATS_URL password leaked in Debug");
+    assert!(
+        !dbg.contains("huburlpass"),
+        "NOTIFICATION_HUB_URL password leaked in Debug"
+    );
+    assert!(
+        !dbg.contains("wfurlpass"),
+        "WORKFLOW_ENGINE_URL password leaked in Debug"
+    );
     assert!(
         !dbg.contains("super-nats-token"),
         "NATS_TOKEN leaked in Debug"
@@ -100,6 +116,31 @@ fn redact_url_userinfo_strips_credentials() {
         redact_url_userinfo("nats://localhost:4222"),
         "nats://localhost:4222"
     );
+    assert_eq!(
+        redact_url_userinfo("user:pass@host:4222"),
+        "[REDACTED]@host:4222"
+    );
+    assert_eq!(
+        redact_url_userinfo("user:p@ss@host:4222/path?a=1"),
+        "[REDACTED]@host:4222/path?a=1"
+    );
+    assert_eq!(
+        redact_url_userinfo("https://host/@user"),
+        "https://host/@user"
+    );
+    assert_eq!(
+        redact_url_userinfo("https://host?handle=@user"),
+        "https://host?handle=@user"
+    );
+    assert_eq!(
+        redact_url_userinfo("https://host#@section"),
+        "https://host#@section"
+    );
+    assert_eq!(
+        redact_url_userinfo("https://u:p@host/@user?email=a@b"),
+        "https://[REDACTED]@host/@user?email=a@b"
+    );
+    assert_eq!(redact_url_userinfo("host/@user"), "host/@user");
 }
 
 #[test]
@@ -351,6 +392,10 @@ fn sanitize_subject_token_neutralizes_separators_and_wildcards() {
     assert_eq!(sanitize_subject_token("pm2.5"), "pm2_5");
     assert_eq!(sanitize_subject_token("a.b*c>d e"), "a_b_c_d_e");
     assert_eq!(sanitize_subject_token("temperature-1_a"), "temperature-1_a");
+    assert_eq!(sanitize_subject_token(""), "unknown");
+    assert_eq!(sanitize_subject_token("   "), "unknown");
+    assert_eq!(sanitize_subject_token("..."), "unknown");
+    assert_eq!(sanitize_subject_token("***"), "unknown");
 }
 
 #[test]
@@ -382,6 +427,18 @@ async fn evaluate_deviation_skips_non_positive_window_and_non_finite_inputs() {
     );
     assert_eq!(
         evaluate_deviation(&lazy_pool, tid, did, "temp", 10.0, f64::INFINITY, 60)
+            .await
+            .unwrap(),
+        DeviationResult::Skipped
+    );
+    assert_eq!(
+        evaluate_deviation(&lazy_pool, tid, did, "temp", 10.0, f64::NAN, 60)
+            .await
+            .unwrap(),
+        DeviationResult::Skipped
+    );
+    assert_eq!(
+        evaluate_deviation(&lazy_pool, tid, did, "temp", 10.0, -1.0, 60)
             .await
             .unwrap(),
         DeviationResult::Skipped
