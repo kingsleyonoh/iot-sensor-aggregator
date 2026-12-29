@@ -126,7 +126,7 @@ pub async fn list_handler(
         metric: params.metric,
         from: effective_from,
         to,
-        limit: params.page_size.unwrap_or(1000).min(10000),
+        limit: params.page_size.unwrap_or(1000).clamp(1, 10000),
     };
 
     let mut headers = HeaderMap::new();

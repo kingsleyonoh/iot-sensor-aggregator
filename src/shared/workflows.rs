@@ -3,14 +3,25 @@
 //!
 //! Sends critical alert payloads via `POST /webhooks/{path}` with
 //! HMAC-SHA256 signature in `X-Hub-Signature-256` header.
-//! Each trigger spawns a Tokio task so the caller is never blocked.
+//! Each trigger spawns a bounded Tokio task so the caller is never blocked.
+
+use std::sync::Arc;
+use std::time::Duration;
 
 use hmac::{Hmac, Mac};
 use serde::Serialize;
 use sha2::Sha256;
+use tokio::sync::Semaphore;
 use tracing::{info, warn};
 
 type HmacSha256 = Hmac<Sha256>;
+
+/// Connect timeout for outbound Workflow Engine requests.
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Total request timeout for outbound Workflow Engine requests.
+const HTTP_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum concurrent in-flight Workflow Engine requests.
+const MAX_CONCURRENT_REQUESTS: usize = 64;
 
 /// Flat payload sent to the Workflow Engine webhook.
 ///
@@ -33,14 +44,37 @@ pub struct WorkflowPayload {
 /// Fire-and-forget HTTP client for the Workflow Automation Engine.
 ///
 /// Sends HMAC-signed webhook payloads for critical alert escalation.
-/// When disabled, all calls are no-ops.
+/// When disabled or missing required configuration (`base_url`,
+/// `webhook_path`, valid http/https scheme), all calls are fail-closed no-ops.
 #[derive(Clone)]
 pub struct WorkflowTrigger {
-    client: reqwest::Client,
+    client: Option<reqwest::Client>,
     base_url: String,
     webhook_path: String,
     webhook_secret: Option<String>,
     enabled: bool,
+    concurrency_limit: Arc<Semaphore>,
+}
+
+/// Validate that an outbound integration URL uses http:// or https://.
+fn is_valid_http_url(url: &str) -> bool {
+    let trimmed = url.trim();
+    if let Some(rest) = trimmed.strip_prefix("http://") {
+        !rest.is_empty() && !rest.starts_with('/')
+    } else if let Some(rest) = trimmed.strip_prefix("https://") {
+        !rest.is_empty() && !rest.starts_with('/')
+    } else {
+        false
+    }
+}
+
+/// Build a hardened reqwest client with explicit timeouts and no redirects (SSRF guard).
+fn build_http_client() -> Result<reqwest::Client, reqwest::Error> {
+    reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(HTTP_CONNECT_TIMEOUT)
+        .timeout(HTTP_REQUEST_TIMEOUT)
+        .build()
 }
 
 impl WorkflowTrigger {
@@ -49,22 +83,69 @@ impl WorkflowTrigger {
     /// - `enabled`: feature flag (`WORKFLOW_ENGINE_ENABLED`)
     /// - `base_url`: e.g. `http://localhost:8000`
     /// - `webhook_path`: path segment for the webhook endpoint
-    /// - `webhook_secret`: HMAC secret; if empty/None, signature is
-    ///   omitted
+    /// - `webhook_secret`: HMAC secret; if empty/None, signature is omitted
+    ///
+    /// Fails closed (disables trigger) if `enabled` is true but `base_url`
+    /// is invalid/empty, `webhook_path` is empty, or the HTTP client cannot
+    /// be built.
     pub fn new(
         enabled: bool,
         base_url: String,
         webhook_path: String,
         webhook_secret: Option<String>,
     ) -> Self {
-        // Treat empty string as None
-        let secret = webhook_secret.filter(|s| !s.is_empty());
+        let base_url = base_url.trim().trim_end_matches('/').to_string();
+        let webhook_path = webhook_path.trim().trim_start_matches('/').to_string();
+        // Treat empty/whitespace-only string as None
+        let secret = webhook_secret
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        if !enabled {
+            return Self {
+                client: None,
+                base_url,
+                webhook_path,
+                webhook_secret: secret,
+                enabled: false,
+                concurrency_limit: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
+            };
+        }
+
+        if !is_valid_http_url(&base_url) || webhook_path.is_empty() {
+            warn!("Workflow Engine enabled with missing/invalid URL or webhook path; failing closed");
+            return Self {
+                client: None,
+                base_url,
+                webhook_path,
+                webhook_secret: secret,
+                enabled: false,
+                concurrency_limit: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
+            };
+        }
+
+        let client = match build_http_client() {
+            Ok(c) => Some(c),
+            Err(e) => {
+                warn!(error = %e.without_url(), "Failed to build Workflow Engine HTTP client; failing closed");
+                return Self {
+                    client: None,
+                    base_url,
+                    webhook_path,
+                    webhook_secret: secret,
+                    enabled: false,
+                    concurrency_limit: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
+                };
+            }
+        };
+
         Self {
-            client: reqwest::Client::new(),
+            client,
             base_url,
             webhook_path,
             webhook_secret: secret,
-            enabled,
+            enabled: true,
+            concurrency_limit: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
         }
     }
 
@@ -97,19 +178,27 @@ impl WorkflowTrigger {
 
     /// Trigger the workflow webhook with the given payload.
     ///
-    /// If disabled, returns immediately. Otherwise spawns a Tokio
-    /// task that POSTs the payload with HMAC signature (if secret
-    /// is configured). The caller is never blocked.
+    /// If disabled or at max concurrent in-flight requests, returns immediately.
+    /// Otherwise spawns a Tokio task that POSTs the payload with HMAC signature
+    /// (if secret is configured), explicit timeouts, and redirects disabled.
     pub fn trigger(&self, payload: WorkflowPayload) {
         if !self.enabled {
             return;
         }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+
+        let Ok(permit) = self.concurrency_limit.clone().try_acquire_owned() else {
+            warn!(alert_id = %payload.alert_id, "Workflow Engine concurrency limit reached, dropping webhook");
+            return;
+        };
 
         let url = self.build_url();
-        let client = self.client.clone();
         let secret = self.webhook_secret.clone();
 
         tokio::spawn(async move {
+            let _permit = permit;
             let body = match serde_json::to_vec(&payload) {
                 Ok(b) => b,
                 Err(e) => {
@@ -148,7 +237,7 @@ impl WorkflowTrigger {
                 Err(e) => {
                     warn!(
                         alert_id = %payload.alert_id,
-                        error = %e,
+                        error = %e.without_url(),
                         "Failed to send webhook to Workflow Engine"
                     );
                 }

@@ -11,7 +11,7 @@ use std::num::ParseIntError;
 ///
 /// Required fields: `database_url`, `nats_url`.
 /// All other fields have defaults matching the PRD Section 14 spec.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct AppConfig {
     // ── Server ──
     pub host: String,
@@ -53,6 +53,91 @@ pub struct AppConfig {
     pub workflow_engine_api_key: Option<String>,
     pub workflow_engine_webhook_path: Option<String>,
     pub workflow_engine_webhook_secret: Option<String>,
+}
+
+impl fmt::Debug for AppConfig {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AppConfig")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("rust_log", &self.rust_log)
+            .field("rust_log_format", &self.rust_log_format)
+            .field("self_registration_enabled", &self.self_registration_enabled)
+            .field("nats_url", &redact_url_userinfo(&self.nats_url))
+            .field("nats_subject", &self.nats_subject)
+            .field("nats_token", &self.nats_token.as_ref().map(|_| "[REDACTED]"))
+            .field("database_url", &"[REDACTED]")
+            .field("database_max_connections", &self.database_max_connections)
+            .field("batch_size", &self.batch_size)
+            .field("batch_flush_ms", &self.batch_flush_ms)
+            .field("alert_cooldown_minutes", &self.alert_cooldown_minutes)
+            .field("deviation_min_samples", &self.deviation_min_samples)
+            .field("raw_retention_days", &self.raw_retention_days)
+            .field("notification_hub_enabled", &self.notification_hub_enabled)
+            .field(
+                "notification_hub_url",
+                &redact_url_userinfo(&self.notification_hub_url),
+            )
+            .field(
+                "notification_hub_api_key",
+                &self.notification_hub_api_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field("workflow_engine_enabled", &self.workflow_engine_enabled)
+            .field(
+                "workflow_engine_url",
+                &redact_url_userinfo(&self.workflow_engine_url),
+            )
+            .field(
+                "workflow_engine_api_key",
+                &self.workflow_engine_api_key.as_ref().map(|_| "[REDACTED]"),
+            )
+            .field(
+                "workflow_engine_webhook_path",
+                &self.workflow_engine_webhook_path,
+            )
+            .field(
+                "workflow_engine_webhook_secret",
+                &self
+                    .workflow_engine_webhook_secret
+                    .as_ref()
+                    .map(|_| "[REDACTED]"),
+            )
+            .finish()
+    }
+}
+
+/// Strip embedded `user:pass@` credentials from a URL (with or without scheme)
+/// before logging or debugging. Splits authority from path/query/fragment so
+/// `@` in paths or query strings is not over-redacted.
+pub fn redact_url_userinfo(url: &str) -> String {
+    let (scheme, rest) = match url.split_once("://") {
+        Some((s, after)) => (Some(s), after),
+        None => (None, url),
+    };
+    let split_idx = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, suffix) = rest.split_at(split_idx);
+    if let Some((_, host_and_port)) = authority.rsplit_once('@') {
+        return match scheme {
+            Some(s) => format!("{s}://[REDACTED]@{host_and_port}{suffix}"),
+            None => format!("[REDACTED]@{host_and_port}{suffix}"),
+        };
+    }
+    url.to_string()
+}
+
+/// Validate a numeric value lies within an inclusive range.
+fn require_range<T: PartialOrd + fmt::Display>(
+    name: &str,
+    value: T,
+    min: T,
+    max: T,
+) -> Result<T, ConfigError> {
+    if value < min || value > max {
+        return Err(ConfigError {
+            message: format!("{name}: must be between {min} and {max}, got {value}"),
+        });
+    }
+    Ok(value)
 }
 
 /// Configuration loading error.
@@ -169,11 +254,21 @@ impl AppConfig {
 
             // Database
             database_url: require_env("DATABASE_URL")?,
-            database_max_connections: parse_u32("DATABASE_MAX_CONNECTIONS", 20)?,
+            database_max_connections: require_range(
+                "DATABASE_MAX_CONNECTIONS",
+                parse_u32("DATABASE_MAX_CONNECTIONS", 20)?,
+                1,
+                200,
+            )?,
 
             // Consumer
-            batch_size: parse_usize("BATCH_SIZE", 100)?,
-            batch_flush_ms: parse_u64("BATCH_FLUSH_MS", 500)?,
+            batch_size: require_range("BATCH_SIZE", parse_usize("BATCH_SIZE", 100)?, 1, 50_000)?,
+            batch_flush_ms: require_range(
+                "BATCH_FLUSH_MS",
+                parse_u64("BATCH_FLUSH_MS", 500)?,
+                1,
+                300_000,
+            )?,
 
             // Anomaly detection
             alert_cooldown_minutes: parse_u32("ALERT_COOLDOWN_MINUTES", 15)?,

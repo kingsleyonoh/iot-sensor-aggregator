@@ -253,36 +253,36 @@ pub async fn acknowledge_handler(
     AuthenticatedTenant(tenant): AuthenticatedTenant,
     Path(alert_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
-    // Fetch the alert to check current status
-    let alert = sqlx::query_as::<_, AlertRow>(
-        "SELECT id, tenant_id, rule_id, device_id, metric, value, threshold, \
-         baseline_mean, baseline_stddev, severity, status, \
-         acknowledged_at, resolved_at, created_at \
-         FROM alerts WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(alert_id)
-    .bind(tenant.id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::AlertNotFound(alert_id.to_string()))?;
-
-    if alert.status == "resolved" {
-        return Err(AppError::AlertAlreadyResolved(alert_id.to_string()));
-    }
-
+    // Atomic conditional update to avoid TOCTOU race with concurrent resolve
     let updated = sqlx::query_as::<_, AlertRow>(
         "UPDATE alerts SET status = 'acknowledged', acknowledged_at = NOW() \
-         WHERE id = $1 AND tenant_id = $2 \
+         WHERE id = $1 AND tenant_id = $2 AND status != 'resolved' \
          RETURNING id, tenant_id, rule_id, device_id, metric, value, threshold, \
          baseline_mean, baseline_stddev, severity, status, \
          acknowledged_at, resolved_at, created_at",
     )
     .bind(alert_id)
     .bind(tenant.id)
-    .fetch_one(&state.pool)
+    .fetch_optional(&state.pool)
     .await?;
 
-    Ok(Json(updated.to_json()))
+    match updated {
+        Some(row) => Ok(Json(row.to_json())),
+        None => {
+            let exists: Option<(String,)> = sqlx::query_as(
+                "SELECT status FROM alerts WHERE id = $1 AND tenant_id = $2",
+            )
+            .bind(alert_id)
+            .bind(tenant.id)
+            .fetch_optional(&state.pool)
+            .await?;
+
+            match exists {
+                Some(_) => Err(AppError::AlertAlreadyResolved(alert_id.to_string())),
+                None => Err(AppError::AlertNotFound(alert_id.to_string())),
+            }
+        }
+    }
 }
 
 /// PUT /api/alerts/:id/resolve — set status to 'resolved'.
@@ -291,33 +291,34 @@ pub async fn resolve_handler(
     AuthenticatedTenant(tenant): AuthenticatedTenant,
     Path(alert_id): Path<Uuid>,
 ) -> Result<impl IntoResponse, AppError> {
-    let alert = sqlx::query_as::<_, AlertRow>(
-        "SELECT id, tenant_id, rule_id, device_id, metric, value, threshold, \
-         baseline_mean, baseline_stddev, severity, status, \
-         acknowledged_at, resolved_at, created_at \
-         FROM alerts WHERE id = $1 AND tenant_id = $2",
-    )
-    .bind(alert_id)
-    .bind(tenant.id)
-    .fetch_optional(&state.pool)
-    .await?
-    .ok_or_else(|| AppError::AlertNotFound(alert_id.to_string()))?;
-
-    if alert.status == "resolved" {
-        return Err(AppError::AlertAlreadyResolved(alert_id.to_string()));
-    }
-
+    // Atomic conditional update to avoid TOCTOU race with concurrent resolve
     let updated = sqlx::query_as::<_, AlertRow>(
         "UPDATE alerts SET status = 'resolved', resolved_at = NOW() \
-         WHERE id = $1 AND tenant_id = $2 \
+         WHERE id = $1 AND tenant_id = $2 AND status != 'resolved' \
          RETURNING id, tenant_id, rule_id, device_id, metric, value, threshold, \
          baseline_mean, baseline_stddev, severity, status, \
          acknowledged_at, resolved_at, created_at",
     )
     .bind(alert_id)
     .bind(tenant.id)
-    .fetch_one(&state.pool)
+    .fetch_optional(&state.pool)
     .await?;
 
-    Ok(Json(updated.to_json()))
+    match updated {
+        Some(row) => Ok(Json(row.to_json())),
+        None => {
+            let exists: Option<(String,)> = sqlx::query_as(
+                "SELECT status FROM alerts WHERE id = $1 AND tenant_id = $2",
+            )
+            .bind(alert_id)
+            .bind(tenant.id)
+            .fetch_optional(&state.pool)
+            .await?;
+
+            match exists {
+                Some(_) => Err(AppError::AlertAlreadyResolved(alert_id.to_string())),
+                None => Err(AppError::AlertNotFound(alert_id.to_string())),
+            }
+        }
+    }
 }

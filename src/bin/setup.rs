@@ -7,11 +7,14 @@
 //! Usage:
 //!   cargo run --bin setup
 
+use std::time::Duration;
+
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::SaltString;
 use argon2::{Argon2, PasswordHasher};
 use rand::RngExt;
 use sqlx::PgPool;
+use sqlx::postgres::PgPoolOptions;
 use uuid::Uuid;
 
 /// Generate a random API key with the `iot_sk_` prefix.
@@ -85,10 +88,15 @@ async fn main() {
         std::process::exit(1);
     });
 
-    let pool = PgPool::connect(&database_url).await.unwrap_or_else(|e| {
-        eprintln!("ERROR: Failed to connect to database: {e}");
-        std::process::exit(1);
-    });
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .acquire_timeout(Duration::from_secs(10))
+        .connect(&database_url)
+        .await
+        .unwrap_or_else(|e| {
+            eprintln!("ERROR: Failed to connect to database: {e}");
+            std::process::exit(1);
+        });
 
     // Run migrations first
     sqlx::migrate!("./migrations")

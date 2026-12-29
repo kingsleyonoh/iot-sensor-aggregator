@@ -72,6 +72,25 @@ pub async fn persist_alert(
     Ok(row.0)
 }
 
+/// Sanitize a single NATS subject token to prevent subject separator or wildcard injection.
+pub fn sanitize_subject_token(token: &str) -> String {
+    let sanitized: String = token
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if sanitized.is_empty() || sanitized.chars().all(|c| c == '_') {
+        "unknown".to_string()
+    } else {
+        sanitized
+    }
+}
+
 /// Publish an alert event to NATS.
 ///
 /// Subject format: `alerts.{tenant_id}.{device_id}.{metric}`
@@ -80,9 +99,10 @@ pub async fn publish_alert_event(
     nats_client: &async_nats::Client,
     input: &PublishAlertInput<'_>,
 ) -> Result<(), async_nats::PublishError> {
+    let safe_metric = sanitize_subject_token(input.metric);
     let subject = format!(
         "alerts.{}.{}.{}",
-        input.tenant_id, input.device_id, input.metric,
+        input.tenant_id, input.device_id, safe_metric,
     );
 
     let event = AlertEvent {

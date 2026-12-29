@@ -1,9 +1,11 @@
 target/
 .git/
 .gitignore
-.env
-.env.local
-.env.production
+.env*
+!.env.example
+**/credentials.json
+**/*.key
+**/*.pem
 .agent/
 .claude/
 .yolo/

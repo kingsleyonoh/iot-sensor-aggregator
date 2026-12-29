@@ -263,12 +263,14 @@ pub async fn update_handler(
     .await?
     .ok_or_else(|| AppError::DeviceNotFound(device_id.to_string()))?;
 
-    // Validate max lengths on provided fields
+    // Validate provided fields
     let mut errors = Vec::new();
     if let Some(ref n) = body.name {
+        collect_error(&mut errors, require_non_empty("name", n));
         collect_error(&mut errors, require_max_length("name", n, 255));
     }
     if let Some(ref dt) = body.device_type {
+        collect_error(&mut errors, require_non_empty("device_type", dt));
         collect_error(&mut errors, require_max_length("device_type", dt, 128));
     }
     if let Some(ref loc) = body.location {

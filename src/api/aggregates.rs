@@ -99,7 +99,7 @@ pub async fn list_handler(
         .transpose()?
         .unwrap_or(now);
 
-    let limit = params.page_size.unwrap_or(1000).min(10000);
+    let limit = params.page_size.unwrap_or(1000).clamp(1, 10000);
 
     let rows = if let Some(ref m) = params.metric {
         let sql = format!(
